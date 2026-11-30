@@ -31,6 +31,10 @@ local function newObj(kind)
             elseif k == "Hide" then self.shown = false
             elseif k == "SetShown" then self.shown = not not a1
             elseif k == "CreateActor" then local a = newObj("actor"); return a
+            elseif k == "CreateFontString" or k == "CreateTexture" then return newObj("region")
+            elseif k == "SetText" then self.text = a1
+            elseif k == "SetChecked" then self.checked = a1
+            elseif k == "GetChecked" then return self.checked
             elseif k == "IsLoaded" then return true
             elseif k == "SetModelByCreatureDisplayID" then self.displayID = a1; return true
             elseif k == "ClearModel" then self.displayID = nil
@@ -107,6 +111,10 @@ function MoveBackwardStop() end
 function ToggleAutoRun() end
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+tinsert = table.insert
+UISpecialFrames = {}
+SHIFT = false
+function IsShiftKeyDown() return SHIFT end
 
 SETTINGS_REGISTERED = 0
 Settings = {
@@ -140,7 +148,7 @@ function loadAddon()
         end
         toc:close()
     else
-        files = { "Locale.lua", "Core.lua", "Profiles.lua", "Viewmodel.lua", "Options.lua" }
+        files = { "Locale.lua", "Core.lua", "Profiles.lua", "Viewmodel.lua", "Calib.lua", "Options.lua" }
     end
     for _, f in ipairs(files) do assert(loadfile(dir .. f))("FirstPersonForever", ns) end
     local boot = FRAMES[1]

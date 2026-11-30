@@ -17,31 +17,34 @@ for _, k in ipairs(Profiles.RACE_KEYS) do RACE_SET[k] = true end
 for _, k in ipairs(Profiles.MOUNT_KEYS) do MOUNT_SET[k] = true end
 
 -- Starting values per race and sex (2 = male, 3 = female).
+-- The camera sits at shoulder level inside the body and looks down at the hands, the way a
+-- shooter viewmodel is framed: the inside of the torso is not drawn (back faces), so you see
+-- your arms coming forward from the screen edges and the weapon in front of you.
 -- eye / fwd / up / side are fractions of the model height, pitch and vmFov are degrees.
--- Big heads, beards, snouts and hunched postures push the camera forward and lower.
+-- Big heads lower the shoulders (gnome, dwarf); hunched races carry them forward (orc, troll, tauren).
 local MALE, FEMALE = 2, 3
 Profiles.RACE_PRESETS = {
-    Human    = { [MALE] = { eye = 0.900, fwd = 0.075, pitch = 14, vmFov = 68 },
-                 [FEMALE] = { eye = 0.910, fwd = 0.070, pitch = 14, vmFov = 68 } },
-    Dwarf    = { [MALE] = { eye = 0.860, fwd = 0.105, pitch = 10, vmFov = 72 },   -- beard
-                 [FEMALE] = { eye = 0.880, fwd = 0.085, pitch = 12, vmFov = 70 } },
-    NightElf = { [MALE] = { eye = 0.905, fwd = 0.065, pitch = 16, vmFov = 66 },   -- tall, long arms
-                 [FEMALE] = { eye = 0.915, fwd = 0.060, pitch = 16, vmFov = 66 } },
-    Gnome    = { [MALE] = { eye = 0.800, fwd = 0.120, pitch = 10, vmFov = 76 },   -- huge head, short arms
-                 [FEMALE] = { eye = 0.810, fwd = 0.115, pitch = 10, vmFov = 76 } },
-    Orc      = { [MALE] = { eye = 0.860, fwd = 0.110, pitch = 14, vmFov = 70 },   -- hunched, tusks
-                 [FEMALE] = { eye = 0.900, fwd = 0.075, pitch = 14, vmFov = 68 } },
-    Scourge  = { [MALE] = { eye = 0.870, fwd = 0.090, pitch = 14, vmFov = 70 },   -- hunched
-                 [FEMALE] = { eye = 0.900, fwd = 0.070, pitch = 14, vmFov = 68 } },
-    Tauren   = { [MALE] = { eye = 0.840, fwd = 0.160, pitch = 12, vmFov = 72 },   -- snout, horns, hump
-                 [FEMALE] = { eye = 0.870, fwd = 0.130, pitch = 12, vmFov = 70 } },
-    Troll    = { [MALE] = { eye = 0.820, fwd = 0.130, pitch = 14, vmFov = 70 },   -- deep hunch, tusks
-                 [FEMALE] = { eye = 0.900, fwd = 0.080, pitch = 14, vmFov = 68 } },
-    Skyborne = { [MALE] = { eye = 0.900, fwd = 0.080, pitch = 14, vmFov = 68 },
-                 [FEMALE] = { eye = 0.910, fwd = 0.075, pitch = 14, vmFov = 68 } },
+    Human    = { [MALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 },
+                 [FEMALE] = { eye = 0.810, fwd = 0.000, pitch = 30, vmFov = 75 } },
+    Dwarf    = { [MALE] = { eye = 0.720, fwd = 0.020, pitch = 28, vmFov = 78 },
+                 [FEMALE] = { eye = 0.740, fwd = 0.020, pitch = 28, vmFov = 78 } },
+    NightElf = { [MALE] = { eye = 0.810, fwd = 0.000, pitch = 32, vmFov = 72 },
+                 [FEMALE] = { eye = 0.820, fwd = 0.000, pitch = 32, vmFov = 72 } },
+    Gnome    = { [MALE] = { eye = 0.620, fwd = 0.020, pitch = 26, vmFov = 80 },
+                 [FEMALE] = { eye = 0.630, fwd = 0.020, pitch = 26, vmFov = 80 } },
+    Orc      = { [MALE] = { eye = 0.740, fwd = 0.040, pitch = 30, vmFov = 76 },
+                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 } },
+    Scourge  = { [MALE] = { eye = 0.760, fwd = 0.030, pitch = 30, vmFov = 75 },
+                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 } },
+    Tauren   = { [MALE] = { eye = 0.740, fwd = 0.060, pitch = 30, vmFov = 76 },
+                 [FEMALE] = { eye = 0.770, fwd = 0.040, pitch = 30, vmFov = 76 } },
+    Troll    = { [MALE] = { eye = 0.700, fwd = 0.060, pitch = 32, vmFov = 76 },
+                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 } },
+    Skyborne = { [MALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 },
+                 [FEMALE] = { eye = 0.810, fwd = 0.000, pitch = 30, vmFov = 75 } },
 }
 
-Profiles.MOUNT_DEFAULT = { mountSeat = 0.80, mountEye = 0.52, mountFwd = 0.02, mountPitch = 20, mountFov = 74 }
+Profiles.MOUNT_DEFAULT = { mountSeat = 0.68, mountEye = 0.34, mountFwd = 0.00, mountPitch = 26, mountFov = 78 }
 
 ----------------------------------------------------------------------
 -- Race

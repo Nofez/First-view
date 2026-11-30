@@ -61,32 +61,30 @@ local function approach(cur, target, rate, dt) return cur + (target - cur) * mat
 
 local function weaponSubclass(slot)
     local id = call(GetInventoryItemID, "player", slot)
-    if not id or issecret(id) then return nil end
+    if issecret(id) or not id then return nil end
     local getInfo = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     local _, _, _, equipLoc, _, classID, subID = call(getInfo, id)
     if classID == 2 then return subID, equipLoc end
     return nil, equipLoc
 end
 
+-- every check tests issecret() first: comparing or branching on a secret value raises an error
 local function hasTarget()
-    local e = UnitExists("target")
-    if e == nil then return false end
+    local e = call(UnitExists, "target")
     if issecret(e) then return true end
     return e and true or false
 end
 
 local function targetAttackable()
-    local e = UnitExists("target")
-    if e == nil then return false end
-    if issecret(e) then return true end
-    if not e then return false end
-    local c = UnitCanAttack("player", "target")
-    if c ~= nil and not issecret(c) and not c then return false end
-    local d = UnitIsDeadOrGhost("target")
-    if d ~= nil and not issecret(d) and d then return false end
+    local e = call(UnitExists, "target")
+    if not issecret(e) and not e then return false end
+    local c = call(UnitCanAttack, "player", "target")
+    if not issecret(c) and c == false then return false end
+    local d = call(UnitIsDeadOrGhost, "target")
+    if not issecret(d) and d == true then return false end
     if C_Spell and C_Spell.IsSpellInRange then
         local r = call(C_Spell.IsSpellInRange, 6603, "target")
-        if r ~= nil and not issecret(r) and r == false then return false end
+        if not issecret(r) and r == false then return false end
     end
     return true
 end
@@ -182,7 +180,10 @@ function VM:Init()
         "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP",
         "UNIT_SPELLCAST_EMPOWER_START", "UNIT_SPELLCAST_EMPOWER_STOP", "UNIT_MODEL_CHANGED",
     }) do pcall(ev.RegisterUnitEvent, ev, e, "player") end
-    ev:SetScript("OnEvent", function(_, event, ...) VM:OnEvent(event, ...) end)
+    ev:SetScript("OnEvent", function(_, event, ...)
+        local ok, err = pcall(VM.OnEvent, VM, event, ...)
+        if not ok then ns.ReportError(event, err) end
+    end)
 
     -- movement hooks (post-hooks, they do not touch secure code paths)
     local function hook(name, fn) if type(_G[name]) == "function" then hooksecurefunc(name, fn) end end
@@ -191,7 +192,10 @@ function VM:Init()
     hook("MoveBackwardStop", function() VM.backward = false end)
     hook("ToggleAutoRun", function() VM.backward = false end)
 
-    scene:SetScript("OnUpdate", function(_, elapsed) VM:OnUpdate(elapsed) end)
+    scene:SetScript("OnUpdate", function(_, elapsed)
+        local ok, err = pcall(VM.OnUpdate, VM, elapsed)
+        if not ok then ns.ReportError("OnUpdate", err) end
+    end)
     -- OnUpdate only runs while shown, so a tiny driver checks visibility while hidden
     local driver = CreateFrame("Frame")
     local acc = 0
@@ -259,7 +263,7 @@ function VM:LoadModel()
     local actor = self.actor
     self.loaded = false
     -- unit, sheatheWeapons, autoDress, hideWeapons, usePlayerNativeForm, holdBowString
-    local ok = call(actor.SetModelByUnit, actor, "player", self:IsSheathed(), true, false, false, true)
+    local ok = call(actor.SetModelByUnit, actor, "player", self:ShowSheathed(), true, false, false, true)
     if ok == nil then call(actor.SetModelByUnit, actor, "player") end
     self.pendingDress = true
     self:TryFinishLoad()
@@ -277,7 +281,7 @@ function VM:TryFinishLoad()
         local db = FPF.db
         if db.hideHelm then call(actor.UndressSlot, actor, 1) end        -- INVSLOT_HEAD
         if db.hideShoulders then call(actor.UndressSlot, actor, 3) end   -- INVSLOT_SHOULDER
-        call(actor.SetSheathed, actor, riding or self:IsSheathed())
+        call(actor.SetSheathed, actor, riding or self:ShowSheathed())
     end
     if riding then
         self:ComputeMountBox()
@@ -415,7 +419,8 @@ end
 function VM:ShouldShow()
     local db = FPF.db
     if not db or not db.enabled then return false end
-    if flag(UnitIsDeadOrGhost("player")) then return false end
+    if self.outsideView then return true end
+    if flag(call(UnitIsDeadOrGhost, "player")) then return false end
     if flag(UnitOnTaxi and UnitOnTaxi("player")) then return false end
     if flag(UnitInVehicle and UnitInVehicle("player")) then return false end
     if flag(UnitHasVehicleUI and UnitHasVehicleUI("player")) then return false end
@@ -434,6 +439,12 @@ end
 function VM:IsSheathed()
     local s = safe(call(GetSheathState), 1)
     return s == 1
+end
+
+-- what the viewmodel shows: with "always ready" the weapon stays in hand even when sheathed in game
+function VM:ShowSheathed()
+    if FPF.db.alwaysReady then return false end
+    return self:IsSheathed()
 end
 
 function VM:InRangedStance()
@@ -625,7 +636,7 @@ function VM:OnEvent(event, unit, castGUID, spellID)
         self.oneShot = nil
         self.curAnim = nil
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-        local known = spellID ~= nil and not issecret(spellID)
+        local known = not issecret(spellID) and spellID ~= nil
         if known and AUTO_REPEAT_IDS[spellID] then return end
         if not known and self.autoRepeat and not self.casting then return end
         if self.casting then
@@ -727,7 +738,7 @@ function VM:OnUpdate(elapsed)
     -- sheath state & lighting polls
     if not self.mounted and now >= self.sheathPoll then
         self.sheathPoll = now + 0.2
-        local sheathed = self:IsSheathed()
+        local sheathed = self:ShowSheathed()
         if sheathed ~= self.lastSheathed then
             self.lastSheathed = sheathed
             call(self.actor.SetSheathed, self.actor, sheathed)
@@ -764,7 +775,7 @@ function VM:UpdateCamera(dt, now)
     -- turn input: facing delta when available, mouse delta otherwise
     local yawRate, pitchRate = 0, 0
     local facing = call(GetPlayerFacing)
-    if facing and not issecret(facing) then
+    if not issecret(facing) and facing then
         if self.lastFacing then
             local d = facing - self.lastFacing
             if d > math_pi then d = d - 2 * math_pi elseif d < -math_pi then d = d + 2 * math_pi end
@@ -805,6 +816,15 @@ function VM:UpdateCamera(dt, now)
     local fx, fy = math_cos(yaw), math_sin(yaw)       -- forward
     local lx, ly = -fy, fx                            -- left
     local fwd, left, cz, pitch
+    if self.outsideView then
+        -- diagnostic: look at the character from the front, like the character window
+        local big = self.mounted and math_max(self.mountLen, self.mountHeight) or self.height
+        local tz = self.mounted and (self.mountBase + self.mountHeight * 0.6) or (self.base + self.height * 0.55)
+        local d = big * 1.9
+        scene:SetCameraPosition(fx * d, fy * d, tz + big * 0.15)
+        scene:SetCameraOrientationByYawPitchRoll(yaw + math_pi, math_rad(5), 0)
+        return
+    end
     if self.mounted then
         fwd   = self.mountCenterX + self.mountLen * db.mountFwd
         left  = self.swayX + bobY
@@ -844,6 +864,18 @@ function VM:OnSettingChanged(key)
         self:Refresh()
     end
     self.curAnim = nil
+end
+
+function VM:SetOutsideView(on)
+    self.outsideView = on and true or false
+    if self.scene then
+        if self.outsideView then self.scene:Show() end
+        self.curAnim = nil
+    end
+end
+
+function VM:Status()
+    return self.loaded and true or false, self.scene and self.scene:IsShown() or false
 end
 
 function VM:Debug()

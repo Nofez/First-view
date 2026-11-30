@@ -3,7 +3,7 @@ dofile("wowmock.lua")
 local A = loadAddon()
 local VM = A.VM
 
-A.tick(); expect(A.anim(), 0, "standing before mounting")
+A.tick(); expect(A.anim(), 26, "1H ready before mounting")
 local rider = VM.actor
 
 STATE.mounted = true; A.tick()
@@ -19,9 +19,9 @@ A.tick(); expect(A.animActor(), VM.mountActor, "animations go to the mount")
 expect(A.anim(), 0, "mount idle")
 STATE.speed = 14; A.tick(5); expect(A.anim(), 5, "mount gallop")
 
--- camera sits above the saddle: mount top 2.4 * 0.80 + rider 2.1 * 0.52
+-- camera at the rider's shoulders: saddle 2.4 * 0.68 + rider 2.1 * 0.34
 local cz = A.scene.cam[3]
-assert(cz > 2.6 and cz < 3.3, "mount camera height " .. cz)
+assert(cz > 2.2 and cz < 2.5, "mount camera height " .. cz)
 
 -- per-mount tuning
 A.slash("set mountPitch 30")

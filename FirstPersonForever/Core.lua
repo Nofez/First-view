@@ -13,15 +13,25 @@ local issecret = issecretvalue or function() return false end
 ns.issecret = issecret
 
 -- returns v, or default when v is nil or a secret value
+-- (issecret is checked FIRST: comparing a secret value, even with nil, raises an error)
 function ns.safe(v, default)
-    if v == nil or issecret(v) then return default end
+    if issecret(v) or v == nil then return default end
     return v
 end
 
 -- booleans: secret / nil => false
 function ns.flag(v)
-    if v == nil or issecret(v) then return false end
+    if issecret(v) or v == nil then return false end
     return v and true or false
+end
+
+-- report the first runtime error of each kind in chat (Lua errors are hidden by default)
+local reported = {}
+function ns.ReportError(where, err)
+    local key = where .. tostring(err)
+    if reported[key] then return end
+    reported[key] = true
+    DEFAULT_CHAT_FRAME:AddMessage(ns.L.PREFIX .. "|cffff5555" .. ns.L.ERROR_PREFIX .. "|r " .. where .. ": " .. tostring(err))
 end
 
 local function passOk(ok, ...)
@@ -44,15 +54,15 @@ ns.defaults = {
     gameFov       = 85,     -- game camera FOV (CVar cameraFov), degrees
     fovRun        = 5,      -- extra game FOV while running/sprinting, degrees
     fovMount      = 6,      -- extra game FOV at full mount speed, degrees
-    vmFov         = 68,     -- viewmodel camera FOV, degrees (per race)
-    eye           = 0.90,   -- eye height, fraction of model height
-    fwd           = 0.075,  -- camera forward offset, fraction of model height
+    vmFov         = 75,     -- viewmodel camera FOV, degrees (per race)
+    eye           = 0.80,   -- camera height, fraction of model height (shoulder level)
+    fwd           = 0.00,   -- camera forward offset, fraction of model height
     up            = 0.00,   -- extra vertical camera offset, fraction of height
     side          = 0.00,   -- lateral camera offset, fraction of height
-    pitch         = 14,     -- look-down angle, degrees
+    pitch         = 30,     -- look-down angle, degrees
     sway          = 1.0,
     bob           = 1.0,
-    alwaysReady   = false,
+    alwaysReady   = true,   -- weapon always in hands, like a shooter viewmodel
     hideHelm      = true,
     hideShoulders = false,
     headMove      = false,
@@ -61,20 +71,29 @@ ns.defaults = {
     alpha         = 1.0,
     -- mounts (per mount display ID, see Profiles.lua)
     mountView     = true,
-    mountSeat     = 0.80,   -- saddle height, fraction of mount height
-    mountEye      = 0.52,   -- rider eye above saddle, fraction of rider height
-    mountFwd      = 0.02,   -- camera forward offset, fraction of mount length
-    mountPitch    = 20,
-    mountFov      = 74,
+    mountSeat     = 0.68,   -- saddle height, fraction of mount height
+    mountEye      = 0.34,   -- rider camera above saddle, fraction of rider height (shoulders)
+    mountFwd      = 0.00,   -- camera forward offset, fraction of mount length
+    mountPitch    = 26,
+    mountFov      = 78,
 }
 
 -- saved state that is not a user setting
-local INTERNAL = { savedFov = true, prevZoom = true, savedHead = true }
-local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true }
+local INTERNAL = { savedFov = true, prevZoom = true, savedHead = true, calibHintShown = true }
+local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true, schema = true }
+local SCHEMA = 2
+-- settings whose meaning changed in schema 2 (new camera framing): reset them once
+local SCHEMA2_RESET = { "eye", "fwd", "up", "side", "pitch", "vmFov", "alwaysReady",
+    "mountSeat", "mountEye", "mountFwd", "mountPitch", "mountFov" }
 
 function FPF:InitDB()
     FirstPersonForeverDB = FirstPersonForeverDB or {}
     local db = FirstPersonForeverDB
+    if next(db) ~= nil and (db.schema or 1) < 2 then
+        for _, k in ipairs(SCHEMA2_RESET) do db[k] = nil end
+        db.raceProfiles, db.mountProfiles = nil, nil
+    end
+    db.schema = SCHEMA
     for k, v in pairs(ns.defaults) do
         if db[k] == nil or type(db[k]) ~= type(v) then db[k] = v end
     end
@@ -305,6 +324,8 @@ SlashCmdList.FIRSTPERSONFOREVER = function(msg)
         ns.Profiles:ResetMount()
         if ns.VM then ns.VM:OnSettingChanged("mountFov") end
         FPF:Print(L.MOUNT_PRESET_DONE:format(ns.Profiles.mountKey or "?"))
+    elseif cmd == "calib" or cmd == "calibrate" then
+        if ns.Calib then ns.Calib:Toggle() end
     elseif cmd == "debug" then
         if ns.VM then ns.VM:Debug() end
     elseif cmd == "reset" then
@@ -337,9 +358,16 @@ boot:SetScript("OnEvent", function(self, event, arg1)
         if ns.BuildOptions then call(ns.BuildOptions) end
     elseif event == "PLAYER_LOGIN" then
         hookZoom()
-        ns.Profiles:LoadRace()
-        ns.Profiles:LoadMount(nil)
-        if ns.VM then ns.VM:Init() end
+        local ok, err = pcall(function()
+            ns.Profiles:LoadRace()
+            ns.Profiles:LoadMount(nil)
+            ns.VM:Init()
+        end)
+        if not ok then ns.ReportError("Init", err) end
+        if FPF.db.enabled and not FPF.db.calibHintShown then
+            FPF.db.calibHintShown = true
+            C_Timer.After(3, function() FPF:Print(L.CALIB_HINT) end)
+        end
     elseif event == "PLAYER_ENTERING_WORLD" then
         if FPF.db.enabled then
             FPF:ApplyFov()
