@@ -122,43 +122,149 @@ end
 ----------------------------------------------------------------------
 -- Setup
 ----------------------------------------------------------------------
+-- Approximate model heights (yards) for the "model" backend, which cannot measure the model
+local RACE_HEIGHT = {
+    Human = 2.0, Dwarf = 1.5, NightElf = 2.4, Gnome = 1.05, Orc = 2.1,
+    Scourge = 1.95, Tauren = 2.6, Troll = 2.3, Skyborne = 2.1,
+}
+
+local function raceHeight()
+    local _, file = UnitRace("player")
+    if type(file) == "string" then
+        if RACE_HEIGHT[file] then return RACE_HEIGHT[file] end
+        if file:lower():find("sky") then return RACE_HEIGHT.Skyborne end
+    end
+    return 2.0
+end
+
+local function setupLayer(frame)
+    -- full-screen layer right above the 3D world, below every other UI element
+    frame:SetAllPoints(UIParent)
+    frame:SetFrameStrata("BACKGROUND")
+    frame:SetFrameLevel(0)
+    frame:EnableMouse(false)
+    call(frame.EnableMouseWheel, frame, false)
+end
+
+----------------------------------------------------------------------
+-- Backend "scene": ModelScene with actors (real camera, FOV, near clip, mounts)
+----------------------------------------------------------------------
+local function BuildSceneBackend()
+    local scene = CreateFrame("ModelScene", "FirstPersonForeverScene", UIParent)
+    setupLayer(scene)
+    call(scene.SetCameraNearClip, scene, 0.03)
+    call(scene.SetCameraFarClip, scene, 60)
+    call(scene.ClearFog, scene)
+
+    local function newActor()
+        local ok, a = pcall(scene.CreateActor, scene, nil, "FirstPersonForeverActorTemplate")
+        if not ok or not a then a = scene:CreateActor() end
+        call(a.SetUseCenterForOrigin, a, false, false, false)
+        call(a.SetPosition, a, 0, 0, 0)
+        call(a.SetYaw, a, 0)
+        return a
+    end
+    local actor = newActor()
+    local mount = newActor()
+    mount:Hide()
+    return scene, actor, mount
+end
+
+----------------------------------------------------------------------
+-- Backend "model": classic DressUpModel (the widget behind portraits and the dressing room).
+-- Wrapped so it answers the same calls as the scene backend.
+----------------------------------------------------------------------
+local function delegate(target, overrides)
+    return setmetatable(overrides, { __index = function(_, k)
+        local f = target[k]
+        if type(f) == "function" then return function(_, ...) return f(target, ...) end end
+    end })
+end
+
+local function BuildModelBackend()
+    local m = CreateFrame("DressUpModel", "FirstPersonForeverModel", UIParent)
+    setupLayer(m)
+    call(m.SetKeepModelOnHide, m, true)
+    call(m.SetAutoDress, m, true)
+    call(m.UseModelCenterToTransform, m, false)
+    local cam = { x = 0, y = 0, z = 1.6 }
+
+    local scene = delegate(m, {
+        isModelBackend = true,
+        SetCameraPosition = function(_, x, y, z) cam.x, cam.y, cam.z = x, y, z end,
+        SetCameraOrientationByYawPitchRoll = function(_, yaw, pitch, roll)
+            -- same convention as Vector3D_CalculateNormalFromYawPitch
+            local cp = math_cos(-pitch)
+            local fx, fy, fz = cp * math_cos(yaw), cp * math_sin(yaw), math_sin(-pitch)
+            -- the model frame drops its custom camera whenever the model (re)loads
+            local has = call(m.HasCustomCamera, m)
+            if not cam.custom or has == false then call(m.MakeCurrentCameraCustom, m); cam.custom = true end
+            call(m.SetCameraPosition, m, cam.x, cam.y, cam.z)
+            call(m.SetCameraTarget, m, cam.x + fx, cam.y + fy, cam.z + fz)
+            call(m.SetCameraRoll, m, roll or 0)
+        end,
+        SetCameraFieldOfView = function() end,   -- not available on Model frames
+        SetCameraNearClip = function() end,
+        SetCameraFarClip = function() end,
+    })
+    local actor = delegate(m, {
+        SetModelByUnit = function(_, unit, sheathe)
+            local ok = call(m.SetUnit, m, unit)
+            call(m.SetPosition, m, 0, 0, 0)
+            call(m.SetFacing, m, 0)
+            call(m.SetSheathed, m, sheathe and true or false)
+            cam.custom = false                    -- SetUnit resets the camera
+            return ok
+        end,
+        SetAnimation = function(_, anim, variation) call(m.SetAnimation, m, anim, variation or 0) end,
+        IsLoaded = function() return true end,
+        GetMaxBoundingBox = function() return nil end,
+        GetActiveBoundingBox = function() return nil end,
+        Show = function() end, Hide = function() end,
+        SetUseCenterForOrigin = function() end, SetYaw = function() end, SetPosition = function() end,
+    })
+    local mount = setmetatable({}, { __index = function() return function() end end })   -- no mounts here
+    return scene, actor, mount
+end
+
+function VM:BuildBackend(kind)
+    self.backends = self.backends or {}
+    if not self.backends[kind] then
+        local scene, actor, mount
+        if kind == "model" then scene, actor, mount = BuildModelBackend()
+        else scene, actor, mount = BuildSceneBackend() end
+        scene:SetScript("OnUpdate", function(_, elapsed)
+            local ok, err = pcall(VM.OnUpdate, VM, elapsed)
+            if not ok then ns.ReportError("OnUpdate", err) end
+        end)
+        scene:Hide()
+        self.backends[kind] = { scene = scene, actor = actor, mount = mount }
+    end
+    return self.backends[kind]
+end
+
+-- switch between the "scene" and "model" renderers
+function VM:SetBackend(kind, announce)
+    if kind ~= "model" then kind = "scene" end
+    if self.backend == kind and self.scene then return end
+    if self.scene then self.scene:Hide() end
+    if self.mounted then self.mounted, self.mountOK = false, false end
+    local b = self:BuildBackend(kind)
+    self.backend = kind
+    self.scene, self.actor, self.mountActor = b.scene, b.actor, b.mount
+    self.geomCheckAt = nil
+    if kind == "scene" then self:SetupLights() end
+    self:Refresh()
+    if announce then FPF:Print(ns.L["BACKEND_" .. kind]) end
+end
+
 function VM:Init()
     if self.scene then return end
     local _, class = UnitClass("player")
     self.class = class
 
-    -- full-screen 3D scene drawn right above the world, below every UI element.
-    -- Parented to WorldFrame so it stays visible when the UI is hidden (Alt+Z).
-    local scene = CreateFrame("ModelScene", "FirstPersonForeverScene", WorldFrame)
-    scene:SetAllPoints(WorldFrame)
-    scene:SetFrameStrata("BACKGROUND")
-    scene:SetFrameLevel(0)
-    scene:EnableMouse(false)
-    call(scene.EnableMouseWheel, scene, false)
-    call(scene.SetCameraNearClip, scene, 0.03)
-    call(scene.SetCameraFarClip, scene, 60)
-    self.scene = scene
-
-    local ok, actor = pcall(scene.CreateActor, scene, nil, "FirstPersonForeverActorTemplate")
-    if not ok or not actor then actor = scene:CreateActor() end
-    call(actor.SetUseCenterForOrigin, actor, false, false, false)
-    call(actor.SetPosition, actor, 0, 0, 0)
-    call(actor.SetYaw, actor, 0)
-    self.actor = actor
-
-    local okM, mount = pcall(scene.CreateActor, scene, nil, "FirstPersonForeverActorTemplate")
-    if not okM or not mount then mount = scene:CreateActor() end
-    call(mount.SetUseCenterForOrigin, mount, false, false, false)
-    call(mount.SetPosition, mount, 0, 0, 0)
-    call(mount.SetYaw, mount, 0)
-    mount:Hide()
-    self.mountActor = mount
     self.mountHeight, self.mountBase, self.mountLen, self.mountCenterX = 2.2, 0, 3, 0
     self.riderHeight = 2.0
-
-    self:SetupLights()
-
-    -- state
     self.height, self.base = 2.0, 0
     self.speed = 0
     self.swayX, self.swayY, self.roll = 0, 0, 0
@@ -192,10 +298,6 @@ function VM:Init()
     hook("MoveBackwardStop", function() VM.backward = false end)
     hook("ToggleAutoRun", function() VM.backward = false end)
 
-    scene:SetScript("OnUpdate", function(_, elapsed)
-        local ok, err = pcall(VM.OnUpdate, VM, elapsed)
-        if not ok then ns.ReportError("OnUpdate", err) end
-    end)
     -- OnUpdate only runs while shown, so a tiny driver checks visibility while hidden
     local driver = CreateFrame("Frame")
     local acc = 0
@@ -203,14 +305,17 @@ function VM:Init()
         acc = acc + elapsed
         if acc < 0.1 then return end
         acc = 0
-        VM:CheckMount()
-        if not scene:IsShown() and VM:ShouldShow() then
-            scene:Show()
-            VM.curAnim = nil
-        end
+        local ok, err = pcall(function()
+            VM:CheckMount()
+            if not VM.scene:IsShown() and VM:ShouldShow() then
+                VM.scene:Show()
+                VM.curAnim = nil
+            end
+        end)
+        if not ok then ns.ReportError("Driver", err) end
     end)
 
-    self:Refresh()
+    self:SetBackend(FPF.db.backend == "model" and "model" or "scene")
 end
 
 function VM:SetupLights()
@@ -302,8 +407,10 @@ function VM:ComputeHeight()
     local _, _, bottom, _, _, top = bbox(self.actor)
     if bottom and top and (top - bottom) > 0.3 and (top - bottom) < 30 then
         self.base, self.height = bottom, top - bottom
+        self.hasGeometry = true
     else
-        self.base, self.height = 0, 2.0
+        self.base, self.height = 0, raceHeight()
+        self.hasGeometry = false
     end
 end
 
@@ -332,7 +439,7 @@ function VM:SetMountMode(on)
     self.loaded = false
     if on then
         self.mounted, self.mountOK = true, false
-        if not FPF.db.mountView then return end
+        if not FPF.db.mountView or self.backend ~= "scene" then return end
         local displayID, isSelfMount, animID, kitID = activeMount()
         if not displayID or isSelfMount then          -- no journal data or shapeshift "mount"
             self.mountDisplay = nil
@@ -726,6 +833,7 @@ function VM:OnUpdate(elapsed)
         return
     end
     if not self.loaded then self:TryFinishLoad() end
+    self:CheckGeometry(now)
 
     self.speed = safe(call(GetUnitSpeed, "player"), 0)
 
@@ -858,12 +966,29 @@ function VM:OnSettingChanged(key)
         self.scene:SetAlpha(FPF.db.alpha)
     elseif key == "hideHelm" or key == "hideShoulders" then
         self:LoadModel()
+    elseif key == "backend" then
+        self.geomChecked = true
+        self:SetBackend(FPF.db.backend == "model" and "model" or "scene", true)
     elseif key == "dynamicLight" then
         self:UpdateLighting(true)
     elseif key == "enabled" or key == "lockCamera" then
         self:Refresh()
     end
     self.curAnim = nil
+end
+
+-- If the scene backend never gets real geometry for the character, fall back to the model backend
+function VM:CheckGeometry(now)
+    if self.backend ~= "scene" or self.mounted or FPF.db.backend == "scene" or self.geomChecked then return end
+    if not self.geomCheckAt then self.geomCheckAt = now + 3 return end
+    if now < self.geomCheckAt then return end
+    self:ComputeHeight()
+    if self.hasGeometry then
+        self.geomChecked = true
+    else
+        self.geomChecked = true
+        self:SetBackend("model", true)
+    end
 end
 
 function VM:SetOutsideView(on)
@@ -875,14 +1000,26 @@ function VM:SetOutsideView(on)
 end
 
 function VM:Status()
-    return self.loaded and true or false, self.scene and self.scene:IsShown() or false
+    return self.loaded and true or false, self.scene and self.scene:IsShown() or false,
+        self.backend, self.hasGeometry, self.height
 end
 
 function VM:Debug()
     local p = function(...) FPF:Print(string.format(...)) end
-    p("loaded=%s height=%.2f base=%.2f zoom=%.2f shown=%s",
-        tostring(self.loaded), self.height or -1, self.base or -1,
-        safe(call(GetCameraZoom), -1), tostring(self.scene and self.scene:IsShown()))
+    p("backend=%s loaded=%s geometry=%s height=%.2f base=%.2f zoom=%.2f shown=%s",
+        tostring(self.backend), tostring(self.loaded), tostring(self.hasGeometry), self.height or -1,
+        self.base or -1, safe(call(GetCameraZoom), -1), tostring(self.scene and self.scene:IsShown()))
+    local a = self.actor
+    local x0, y0, z0, x1, y1, z1 = bbox(a)
+    p("isLoaded=%s modelFile=%s bbox=%s,%s,%s .. %s,%s,%s",
+        tostring((call(a.IsLoaded, a))), tostring(call(a.GetModelFileID, a) or call(a.GetModelPath, a)),
+        tostring(x0), tostring(y0), tostring(z0), tostring(x1), tostring(y1), tostring(z1))
+    local sw, sh = call(self.scene.GetWidth, self.scene), call(self.scene.GetHeight, self.scene)
+    local cx, cy, cz = call(self.scene.GetCameraPosition, self.scene)
+    p("layer=%sx%s alpha=%s strata=%s cam=%s,%s,%s",
+        tostring(sw and math.floor(sw)), tostring(sh and math.floor(sh)),
+        tostring((call(self.scene.GetEffectiveAlpha, self.scene))), tostring((call(self.scene.GetFrameStrata, self.scene))),
+        tostring(cx), tostring(cy), tostring(cz))
     p("melee=%s ranged=%s dual=%s shield=%s sheathed=%s combat=%s auto=%s repeat=%s",
         tostring(self.melee), tostring(self.ranged), tostring(self.dualWield), tostring(self.shield),
         tostring(self:IsSheathed()), tostring(self.inCombat), tostring(self.autoAttack), tostring(self.autoRepeat))

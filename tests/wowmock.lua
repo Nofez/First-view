@@ -40,7 +40,8 @@ local function newObj(kind)
             elseif k == "ClearModel" then self.displayID = nil
             elseif k == "SetModelByUnit" then self.unit = a1; return true
             elseif k == "GetMaxBoundingBox" then
-                if self.displayID then return { x = -1.6, y = -0.5, z = 0 }, { x = 1.4, y = 0.5, z = 2.4 } end
+                if cfg.noGeometry and not rawget(self, "displayID") then return nil end
+                if rawget(self, "displayID") then return { x = -1.6, y = -0.5, z = 0 }, { x = 1.4, y = 0.5, z = 2.4 } end
                 return { x = -0.4, y = -0.4, z = 0 }, { x = 0.4, y = 0.4, z = 2.1 }
             elseif k == "CalculateMountScale" then return 1.25
             elseif k == "SetScale" then self.scale = a1
@@ -48,6 +49,9 @@ local function newObj(kind)
             elseif k == "DetachFromMount" then self.rider = nil; return true
             elseif k == "SetAnimation" then self.anim = a1; LOG[#LOG + 1] = { actor = self, anim = a1 }
             elseif k == "SetCameraPosition" then self.cam = { ... }
+            elseif k == "SetCameraTarget" then self.camTarget = { ... }
+            elseif k == "MakeCurrentCameraCustom" then self.customCam = (rawget(self, "customCam") or 0) + 1
+            elseif k == "SetUnit" then self.unit = a1; return true
             elseif k == "SetCameraOrientationByYawPitchRoll" then self.orient = { ... }
             elseif k == "SetCameraFieldOfView" then self.fov = a1
             elseif k == "UndressSlot" then self.undressed = self.undressed or {}; self.undressed[a1] = true
@@ -163,7 +167,11 @@ function loadAddon()
             T = T + dt
             VM:CheckMount()
             if not VM.scene:IsShown() and VM:ShouldShow() then VM.scene:Show() end
-            if VM.scene:IsShown() then VM.scene.scripts.OnUpdate(VM.scene, dt) end
+            if VM.scene:IsShown() then
+                -- the model renderer is a wrapper; its scripts live on the real frame
+                local frame = VM.backend == "model" and FirstPersonForeverModel or VM.scene
+                frame.scripts.OnUpdate(frame, dt)
+            end
         end
     end
     function api.ev(...) VM.ev.scripts.OnEvent(VM.ev, ...) end

@@ -47,7 +47,7 @@ end
 function Calib:Build()
     if self.frame then return end
     local f = CreateFrame("Frame", "FirstPersonForeverCalibFrame", UIParent, "BackdropTemplate")
-    f:SetSize(310, 268)
+    f:SetSize(310, 300)
     f:SetPoint("RIGHT", UIParent, "RIGHT", -60, 40)
     f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
@@ -122,9 +122,22 @@ function Calib:Build()
     self.flip:ClearAllPoints()
     self.flip:SetPoint("TOPLEFT", 176, -192)
 
-    local status = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    status:SetPoint("BOTTOMLEFT", 14, 40)
+    local status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    status:SetPoint("BOTTOMLEFT", 14, 72)
     self.status = status
+
+    local backend = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    backend:SetSize(282, 24)
+    backend:SetPoint("BOTTOMLEFT", 14, 40)
+    backend:SetText(L.CALIB_BACKEND)
+    backend:SetScript("OnClick", function()
+        local vm = ns.VM
+        if not vm then return end
+        FPF.db.backend = (vm.backend == "scene") and "model" or "scene"
+        vm.geomChecked = true
+        vm:SetBackend(FPF.db.backend, true)
+        Calib:Update()
+    end)
 
     local preset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     preset:SetSize(120, 24)
@@ -170,9 +183,17 @@ function Calib:Update()
     end
     self.outside:Refresh()
     self.flip:Refresh()
-    local loaded, shown = false, false
-    if ns.VM and ns.VM.Status then loaded, shown = ns.VM:Status() end
-    self.status:SetText(L.CALIB_STATUS:format(loaded and L.YES or L.NO, shown and L.YES or L.NO))
+    local loaded, shown, backend, geometry, height = false, false, "?", false, 0
+    if ns.VM and ns.VM.Status then loaded, shown, backend, geometry, height = ns.VM:Status() end
+    local model
+    if backend == "model" then
+        model = loaded and L.YES or L.NO
+    elseif geometry then
+        model = ("|cff55ff55%.2f|r"):format(height or 0)
+    else
+        model = loaded and L.GEOM_NONE or L.NO
+    end
+    self.status:SetText(L.CALIB_STATUS2:format(tostring(backend), model, shown and L.YES or L.NO))
 end
 
 function Calib:Toggle()

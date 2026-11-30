@@ -70,6 +70,7 @@ ns.defaults = {
     flip          = false,
     alpha         = 1.0,
     -- mounts (per mount display ID, see Profiles.lua)
+    backend       = "auto",  -- "auto" | "scene" | "model"
     mountView     = true,
     mountSeat     = 0.68,   -- saddle height, fraction of mount height
     mountEye      = 0.34,   -- rider camera above saddle, fraction of rider height (shoulders)
@@ -324,6 +325,13 @@ SlashCmdList.FIRSTPERSONFOREVER = function(msg)
         ns.Profiles:ResetMount()
         if ns.VM then ns.VM:OnSettingChanged("mountFov") end
         FPF:Print(L.MOUNT_PRESET_DONE:format(ns.Profiles.mountKey or "?"))
+    elseif cmd == "backend" then
+        local kind = (rest or ""):lower()
+        if kind ~= "scene" and kind ~= "model" then
+            kind = (ns.VM and ns.VM.backend == "scene") and "model" or "scene"
+        end
+        db.backend = kind
+        if ns.VM then ns.VM.geomChecked = true; ns.VM:SetBackend(kind, true) end
     elseif cmd == "calib" or cmd == "calibrate" then
         if ns.Calib then ns.Calib:Toggle() end
     elseif cmd == "debug" then
