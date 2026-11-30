@@ -107,6 +107,8 @@ function GetShapeshiftFormID() return nil end
 function GetInventoryItemID(_, slot) if slot == 16 and cfg.mhSub then return 1234 end end
 C_Item = { GetItemInfoInstant = function() return 1234, "Weapon", "x", cfg.mhLoc, 0, 2, cfg.mhSub end }
 C_Spell = { IsSpellInRange = function() return nil end }
+C_PlayerInfo = { GetDisplayID = function() if cfg.noDisplay then return nil end return 4321 end }
+function GetInventoryItemLink(_, slot) if slot == 16 and cfg.mhSub then return "|Hitem:1234::|h[Weapon]|h" end end
 C_MountJournal = {
     GetMountIDs = function() return { 10, 20 } end,
     GetMountInfoByID = function(id) return "Mount" .. id, 1, 1, (id == 20 and STATE.mounted) end,

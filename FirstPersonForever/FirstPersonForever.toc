@@ -3,7 +3,7 @@
 ## Notes: Full first-person mode: your real 3D character with your real weapons, animated in sync with movement, attacks and casts.
 ## Notes-ruRU: Полноценный вид от первого лица: настоящая 3D-модель персонажа и его оружие, анимированные синхронно с движением, атаками и кастами.
 ## Author: Ernest Trusevych
-## Version: 1.5.0
+## Version: 1.5.1
 ## SavedVariables: FirstPersonForeverDB
 ## IconTexture: Interface\Icons\Ability_EyeOfTheOwl
 ## AddonCompartmentFunc: FirstPersonForever_OnCompartmentClick

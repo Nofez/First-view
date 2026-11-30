@@ -91,8 +91,8 @@ ns.defaults = {
 
 -- saved state that is not a user setting
 local INTERNAL = { savedFov = true, prevZoom = true, savedHead = true, calibHintShown = true }
-local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true, schema = true, lookRatio = true }
-local SCHEMA = 3
+local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true, schema = true, lookRatio = true, loader = true }
+local SCHEMA = 4
 -- settings whose meaning changed in schema 2 (new camera framing): reset them once
 local SCHEMA2_RESET = { "eye", "fwd", "up", "side", "pitch", "vmFov", "alwaysReady",
     "mountSeat", "mountEye", "mountFwd", "mountPitch", "mountFov" }
@@ -107,6 +107,10 @@ function FPF:InitDB()
     if next(db) ~= nil and (db.schema or 1) < 3 then
         -- 1.3.0 could fall back to the model renderer by mistake; start again on auto, unflipped
         db.backend, db.flip = nil, nil
+    end
+    if next(db) ~= nil and (db.schema or 1) < 4 then
+        -- 1.5.1 adds a second way to load the player into the scene: give the scene another try
+        db.backend, db.loader = nil, nil
     end
     db.schema = SCHEMA
     for k, v in pairs(ns.defaults) do

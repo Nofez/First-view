@@ -1,13 +1,13 @@
 FirstPersonForeverDB = { schema = 3, viewMode = "hands" }   -- shooter-style hands mode
--- the ModelScene renderer produces no character geometry -> automatic switch to DressUpModel
-CONFIG = { class = "DRUID", race = "NightElf", sex = 3, mhSub = 10, mhLoc = "INVTYPE_2HWEAPON", noGeometry = true }
+-- neither loader puts the character into the ModelScene -> automatic switch to DressUpModel
+CONFIG = { class = "DRUID", race = "NightElf", sex = 3, mhSub = 10, mhLoc = "INVTYPE_2HWEAPON", noGeometry = true, noDisplay = true }
 dofile("wowmock.lua")
 local A = loadAddon()
 local VM = A.VM
 expect(VM.backend, "scene", "starts on the scene renderer")
 A.tick(10)
 expect(VM.backend, "scene", "still waiting")
-A.tick(400)                                   -- > 5 s
+A.tick(500)                                   -- both loaders tried, 3 s each
 expect(VM.backend, "model", "fell back to the model renderer")
 assert(CHAT[#CHAT]:find("DressUpModel"), "fallback announced")
 local model = FirstPersonForeverModel

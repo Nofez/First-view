@@ -267,7 +267,7 @@ function VM:SetBackend(kind, announce)
     local b = self:BuildBackend(kind)
     self.backend = kind
     self.scene, self.actor, self.mountActor = b.scene, b.actor, b.mount
-    self.geomCheckAt = nil
+    self.geomCheckAt, self.geomChecked = nil, nil
     if kind == "scene" then self:SetupLights() end
     self:Refresh()
     if announce then FPF:Print(ns.L["BACKEND_" .. kind]) end
@@ -375,16 +375,58 @@ function VM:Refresh()
     self.scene:SetShown(self:ShouldShow())
 end
 
+----------------------------------------------------------------------
+-- Ways to put the player's model into a scene actor, tried in order until one produces geometry:
+--   unit    - SetModelByUnit("player"), what Blizzard's dressing room uses
+--   display - your creature display ID with your customizations, then every equipped item put on
+----------------------------------------------------------------------
+local HAND_SLOT = { [16] = "MAINHANDSLOT", [17] = "SECONDARYHANDSLOT" }
+
+local LOADERS = {
+    {
+        name = "unit",
+        load = function(actor, sheathe)
+            -- unit, sheatheWeapons, autoDress, hideWeapons, usePlayerNativeForm, holdBowString
+            local ok = call(actor.SetModelByUnit, actor, "player", sheathe, true, false, false, true)
+            if ok == nil then ok = call(actor.SetModelByUnit, actor, "player") end
+            return ok
+        end,
+    },
+    {
+        name = "display",
+        load = function(actor, sheathe)
+            local id = C_PlayerInfo and call(C_PlayerInfo.GetDisplayID)
+            if issecret(id) or type(id) ~= "number" or id <= 0 then return false end
+            local ok = call(actor.SetModelByCreatureDisplayID, actor, id, true)
+            for slot = 1, 19 do
+                local link = call(GetInventoryItemLink, "player", slot)
+                if not issecret(link) and type(link) == "string" then
+                    call(actor.TryOn, actor, link, HAND_SLOT[slot])
+                end
+            end
+            call(actor.SetSheathed, actor, sheathe and true or false)
+            return ok
+        end,
+    },
+}
+VM.LOADERS = LOADERS
+
+-- loads the player into an actor with the given loader index (scene backend), or SetUnit (model backend)
+function VM:LoadPlayerInto(actor, sheathe, index)
+    if self.backend == "model" then return call(actor.SetModelByUnit, actor, "player", sheathe) end
+    local loader = LOADERS[index] or LOADERS[1]
+    return loader.load(actor, sheathe)
+end
+
 function VM:LoadModel()
     if self.mounted then
         if self.mountOK then self:SetMountMode(true) end
         return
     end
-    local actor = self.actor
     self.loaded = false
-    -- unit, sheatheWeapons, autoDress, hideWeapons, usePlayerNativeForm, holdBowString
-    local ok = call(actor.SetModelByUnit, actor, "player", self:ShowSheathed(), true, false, false, true)
-    if ok == nil then call(actor.SetModelByUnit, actor, "player") end
+    self.loaderIndex = self.loaderIndex or FPF.db.loader or 1
+    self:LoadPlayerInto(self.actor, self:ShowSheathed(), self.loaderIndex)
+    self.loadStart = GetTime()
     self.pendingDress = true
     self:TryFinishLoad()
 end
@@ -466,7 +508,7 @@ function VM:SetMountMode(on)
         call(mount.SetModelByCreatureDisplayID, mount, displayID, true)
         mount:Show()
         -- unit, sheatheWeapons, autoDress, hideWeapons, usePlayerNativeForm
-        call(rider.SetModelByUnit, rider, "player", true, true, false, true)
+        self:LoadPlayerInto(rider, true, self.loaderIndex or FPF.db.loader or 1)
         self.pendingDress = true
         local sc = safe(call(mount.CalculateMountScale, mount, rider), nil)
         if type(sc) == "number" and sc > 0 then call(rider.SetScale, rider, 1 / sc) end
@@ -1122,17 +1164,45 @@ function VM:OnSettingChanged(key)
 end
 
 -- If the scene backend never gets real geometry for the character, fall back to the model backend
-function VM:CheckGeometry(now)
-    if self.backend ~= "scene" or self.mounted or FPF.db.backend == "scene" or self.geomChecked then return end
-    if not self.geomCheckAt then self.geomCheckAt = now + 5 return end
-    if now < self.geomCheckAt then return end
+-- Is there a real model in the scene actor? The client's IsLoaded, or a bounding box, will tell.
+function VM:ActorHasModel()
+    if call(self.actor.IsLoaded, self.actor) == true then return true end
     self:ComputeHeight()
-    self.geomChecked = true
-    if not self.hasGeometry then
-        -- no box: switch only if the client also says the model is not loaded
-        local loaded = call(self.actor.IsLoaded, self.actor)
-        if loaded ~= true then self:SetBackend("model", true) end
+    return self.hasGeometry
+end
+
+-- Scene backend: try each loader for 3 s of visible time; remember the one that works.
+-- Only when every loader fails does the addon fall back to the model backend.
+function VM:CheckGeometry(now)
+    if self.backend ~= "scene" or self.mounted or self.geomChecked then return end
+    if not self.geomCheckAt then self.geomCheckAt = now + 3 return end
+    if self:ActorHasModel() then
+        self.geomChecked = true
+        local name = LOADERS[self.loaderIndex or 1].name
+        self:LogLoad(name .. ":ok")
+        FPF.db.loader = self.loaderIndex or 1
+        self:ComputeHeight()
+        self.curAnim = nil
+        return
     end
+    if now < self.geomCheckAt then return end
+    self:LogLoad(LOADERS[self.loaderIndex or 1].name .. ":fail")
+    local nextIndex = (self.loaderIndex or 1) + 1
+    if LOADERS[nextIndex] then
+        self.loaderIndex = nextIndex
+        self.geomCheckAt = now + 3
+        self:LoadModel()
+        return
+    end
+    self.geomChecked = true
+    self.loaderIndex, FPF.db.loader = 1, nil
+    if FPF.db.backend ~= "scene" then self:SetBackend("model", true) end
+end
+
+function VM:LogLoad(entry)
+    self.loadLog = self.loadLog or {}
+    table.insert(self.loadLog, entry)
+    if #self.loadLog > 6 then table.remove(self.loadLog, 1) end
 end
 
 function VM:SetOutsideView(on)
@@ -1158,6 +1228,9 @@ function VM:Debug()
     p("isLoaded=%s modelFile=%s bbox=%s,%s,%s .. %s,%s,%s",
         tostring((call(a.IsLoaded, a))), tostring(call(a.GetModelFileID, a) or call(a.GetModelPath, a)),
         tostring(x0), tostring(y0), tostring(z0), tostring(x1), tostring(y1), tostring(z1))
+    p("loader=%s tries=%s displayID=%s",
+        tostring(self.loaderIndex and LOADERS[self.loaderIndex] and LOADERS[self.loaderIndex].name),
+        table.concat(self.loadLog or {}, " "), tostring((C_PlayerInfo and call(C_PlayerInfo.GetDisplayID))))
     local sw, sh = call(self.scene.GetWidth, self.scene), call(self.scene.GetHeight, self.scene)
     local cx, cy, cz = call(self.scene.GetCameraPosition, self.scene)
     p("layer=%sx%s alpha=%s strata=%s cam=%s,%s,%s",
