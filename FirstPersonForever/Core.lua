@@ -349,6 +349,41 @@ SlashCmdList.FIRSTPERSONFOREVER = function(msg)
         db.viewMode = m
         FPF:OnSettingChanged("viewMode")
         FPF:Print(L["MODE_" .. m])
+    elseif cmd == "outside" then
+        if ns.VM then ns.VM:SetOutsideView(not ns.VM.outsideView) end
+        FPF:Print("outside=" .. tostring(ns.VM and ns.VM.outsideView))
+    elseif cmd == "probe" then
+        -- standalone test: a small ModelScene in the middle of the screen showing the player from
+        -- the front, independent of the first-person layer (checks that the client draws scenes at all)
+        local p = FPF.probe
+        if p and p:IsShown() then p:Hide() return end
+        if not p then
+            p = CreateFrame("ModelScene", nil, UIParent)
+            p:SetSize(360, 460)
+            p:SetPoint("CENTER", -250, 0)
+            p:SetFrameStrata("DIALOG")
+            local bg = p:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints()
+            bg:SetColorTexture(0, 0, 0, 0.5)
+            p.actor = p:CreateActor()
+            FPF.probe = p
+        end
+        p:Show()
+        local ok = p.actor:SetModelByUnit("player")
+        p:SetCameraFieldOfView(math.rad(40))
+        p:SetCameraPosition(6, 0, 1.2)
+        p:SetCameraOrientationByYawPitchRoll(math.pi, 0, 0)
+        p:SetLightVisible(true)
+        FPF:Print("probe shown, SetModelByUnit=" .. tostring(ok))
+    elseif cmd == "mltest" then
+        -- test helper: mouselook (what holding the right button does) for 4 seconds
+        if ns.VM then ns.VM.lookDebug = true end
+        local ok, err = pcall(MouselookStart)
+        FPF:Print("mltest start ok=" .. tostring(ok) .. " " .. tostring(err))
+        C_Timer.After(4, function() pcall(MouselookStop); if ns.VM then ns.VM.lookDebug = false end; FPF:Print("mltest stop") end)
+    elseif cmd == "lookdebug" then
+        if ns.VM then ns.VM.lookDebug = not ns.VM.lookDebug end
+        FPF:Print("lookdebug=" .. tostring(ns.VM and ns.VM.lookDebug))
     elseif cmd == "level" then
         if ns.VM then ns.VM:SyncLookLevel() end
         FPF:Print(L.LEVEL_DONE)

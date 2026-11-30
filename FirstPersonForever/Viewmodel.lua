@@ -978,6 +978,20 @@ function VM:UpdateLook(dt)
         local a, b = call(GetCursorDelta)
         dx, dy = safe(a, 0), safe(b, 0)
     end
+    if self.lookDebug then
+        local rawx, rawy = call(GetCursorDelta)
+        local lb = IsMouseButtonDown and call(IsMouseButtonDown, "LeftButton")
+        local rb = IsMouseButtonDown and call(IsMouseButtonDown, "RightButton")
+        local foci = GetMouseFoci and call(GetMouseFoci)
+        local f1 = type(foci) == "table" and foci[1]
+        local fname = f1 and ((f1 == WorldFrame and "WorldFrame") or (f1.GetName and f1:GetName()) or "?") or "none"
+        if lb or rb or (rawx and rawx ~= 0) or (rawy and rawy ~= 0) then
+            local cx, cy = call(GetCursorPosition)
+            FPF:Print(("look: ml=%s left=%s lb=%s rb=%s raw=%s,%s cur=%s,%s focus=%s pitch=%.1f"):format(
+                tostring(right), tostring(left), tostring(lb), tostring(rb), tostring(rawx), tostring(rawy),
+                tostring(cx and math.floor(cx)), tostring(cy and math.floor(cy)), fname, math.deg(self.camPitch)))
+        end
+    end
 
     -- learn radians per mouse unit from turning with the right button held
     local facing = call(GetPlayerFacing)

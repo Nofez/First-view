@@ -127,7 +127,11 @@ function Calib:Build()
         local t = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         t:SetPoint("LEFT", b, "RIGHT", 2, 0)
         t:SetText(text)
-        b:SetScript("OnClick", function(self) setter(self:GetChecked() and true or false) end)
+        b:SetScript("OnClick", function(self)
+            local ok, err = pcall(setter, self:GetChecked() and true or false)
+            if not ok then ns.ReportError("Calib", err) end
+            Calib:Update()
+        end)
         b.Refresh = function(self) self:SetChecked(getter()) end
         return b
     end
