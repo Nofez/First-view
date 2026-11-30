@@ -35,13 +35,19 @@ local function newObj(kind)
             elseif k == "SetText" then self.text = a1
             elseif k == "SetChecked" then self.checked = a1
             elseif k == "GetChecked" then return self.checked
-            elseif k == "IsLoaded" then return true
+            elseif k == "IsLoaded" then return not cfg.noGeometry
             elseif k == "SetModelByCreatureDisplayID" then self.displayID = a1; return true
             elseif k == "ClearModel" then self.displayID = nil
             elseif k == "SetModelByUnit" then self.unit = a1; return true
-            elseif k == "GetMaxBoundingBox" then
+            elseif k == "GetMaxBoundingBox" or k == "GetActiveBoundingBox" then
                 if cfg.noGeometry and not rawget(self, "displayID") then return nil end
                 if rawget(self, "displayID") then return { x = -1.6, y = -0.5, z = 0 }, { x = 1.4, y = 0.5, z = 2.4 } end
+                if cfg.bboxNumbers then return -0.4, -0.4, 0, 0.4, 0.4, 2.1 end
+                if cfg.bboxVectors then
+                    local V = { GetXYZ = function(v) return v[1], v[2], v[3] end }
+                    V.__index = V
+                    return setmetatable({ -0.4, -0.4, 0 }, V), setmetatable({ 0.4, 0.4, 2.1 }, V)
+                end
                 return { x = -0.4, y = -0.4, z = 0 }, { x = 0.4, y = 0.4, z = 2.1 }
             elseif k == "CalculateMountScale" then return 1.25
             elseif k == "SetScale" then self.scale = a1

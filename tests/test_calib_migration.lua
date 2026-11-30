@@ -5,7 +5,7 @@ CONFIG = { class = "PRIEST", race = "Human", sex = 2, mhSub = 10, mhLoc = "INVTY
 dofile("wowmock.lua")
 local A = loadAddon()
 local db = A.ns.FPF.db
-expect(db.schema, 2, "schema bumped")
+expect(db.schema, 3, "schema bumped")
 expect(db.eye, 0.800, "old eye-level value replaced by preset")
 expect(db.pitch, 30, "old pitch replaced")
 expect(db.alwaysReady, true, "always ready on")

@@ -82,7 +82,7 @@ ns.defaults = {
 -- saved state that is not a user setting
 local INTERNAL = { savedFov = true, prevZoom = true, savedHead = true, calibHintShown = true }
 local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true, schema = true }
-local SCHEMA = 2
+local SCHEMA = 3
 -- settings whose meaning changed in schema 2 (new camera framing): reset them once
 local SCHEMA2_RESET = { "eye", "fwd", "up", "side", "pitch", "vmFov", "alwaysReady",
     "mountSeat", "mountEye", "mountFwd", "mountPitch", "mountFov" }
@@ -93,6 +93,10 @@ function FPF:InitDB()
     if next(db) ~= nil and (db.schema or 1) < 2 then
         for _, k in ipairs(SCHEMA2_RESET) do db[k] = nil end
         db.raceProfiles, db.mountProfiles = nil, nil
+    end
+    if next(db) ~= nil and (db.schema or 1) < 3 then
+        -- 1.3.0 could fall back to the model renderer by mistake; start again on auto, unflipped
+        db.backend, db.flip = nil, nil
     end
     db.schema = SCHEMA
     for k, v in pairs(ns.defaults) do

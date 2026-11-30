@@ -89,12 +89,27 @@ local function targetAttackable()
     return true
 end
 
--- bounding box of an actor as minX, minY, minZ, maxX, maxY, maxZ
+-- x, y, z of a vector the client returns: a Vector3D table, a userdata vector, or anything with GetXYZ
+local function xyz(v)
+    local tv = type(v)
+    if tv ~= "table" and tv ~= "userdata" then return nil end
+    local ok, x, y, z = pcall(function()
+        if v.GetXYZ then return v:GetXYZ() end
+        return v.x, v.y, v.z
+    end)
+    if ok and type(x) == "number" and type(z) == "number" then return x, y, z end
+end
+
+-- bounding box of an actor as minX, minY, minZ, maxX, maxY, maxZ.
+-- The API docs say two vectors, Blizzard's own code reads six numbers: accept both.
 local function bbox(actor)
-    local a, b, c, d, e, f = call(actor.GetMaxBoundingBox, actor)
-    if not a then a, b, c, d, e, f = call(actor.GetActiveBoundingBox, actor) end
-    if type(a) == "table" and type(b) == "table" then return a.x, a.y, a.z, b.x, b.y, b.z end
-    if type(f) == "number" then return a, b, c, d, e, f end
+    for _, name in ipairs({ "GetMaxBoundingBox", "GetActiveBoundingBox" }) do
+        local a, b, c, d, e, f = call(actor[name], actor)
+        if type(a) == "number" and type(f) == "number" then return a, b, c, d, e, f end
+        local x0, y0, z0 = xyz(a)
+        local x1, y1, z1 = xyz(b)
+        if x0 and x1 then return x0, y0, z0, x1, y1, z1 end
+    end
 end
 
 -- the mount the player is riding: displayID, isSelfMount, riderAnimID, spellVisualKitID
@@ -945,6 +960,13 @@ function VM:UpdateCamera(dt, now)
         left  = h * db.side + self.swayX + bobY
         cz    = self.base + h * (db.eye + db.up) + bobZ + breathe - self.landDip
         pitch = db.pitch
+        if self.backend == "model" then
+            -- the model renderer has a fixed, narrow camera FOV: step back and down inside
+            -- the torso and look further down so hands and weapon still fit in the frame
+            fwd   = fwd - h * 0.10
+            cz    = cz - h * 0.08
+            pitch = pitch + 10
+        end
     end
     scene:SetCameraPosition(fx * fwd + lx * left, fy * fwd + ly * left, cz)
     scene:SetCameraOrientationByYawPitchRoll(yaw, math_rad(pitch) + self.swayY, self.roll)
@@ -980,14 +1002,14 @@ end
 -- If the scene backend never gets real geometry for the character, fall back to the model backend
 function VM:CheckGeometry(now)
     if self.backend ~= "scene" or self.mounted or FPF.db.backend == "scene" or self.geomChecked then return end
-    if not self.geomCheckAt then self.geomCheckAt = now + 3 return end
+    if not self.geomCheckAt then self.geomCheckAt = now + 5 return end
     if now < self.geomCheckAt then return end
     self:ComputeHeight()
-    if self.hasGeometry then
-        self.geomChecked = true
-    else
-        self.geomChecked = true
-        self:SetBackend("model", true)
+    self.geomChecked = true
+    if not self.hasGeometry then
+        -- no box: switch only if the client also says the model is not loaded
+        local loaded = call(self.actor.IsLoaded, self.actor)
+        if loaded ~= true then self:SetBackend("model", true) end
     end
 end
 

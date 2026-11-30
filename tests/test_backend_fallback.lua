@@ -6,7 +6,7 @@ local VM = A.VM
 expect(VM.backend, "scene", "starts on the scene renderer")
 A.tick(10)
 expect(VM.backend, "scene", "still waiting")
-A.tick(200)                                   -- > 3 s
+A.tick(400)                                   -- > 5 s
 expect(VM.backend, "model", "fell back to the model renderer")
 assert(CHAT[#CHAT]:find("DressUpModel"), "fallback announced")
 local model = FirstPersonForeverModel
