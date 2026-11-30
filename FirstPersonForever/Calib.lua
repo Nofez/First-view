@@ -24,8 +24,26 @@ local MOUNT_ROWS = {
     { "CALIB_FOV",     "mountFov",   3,    30, 130,   "%d°" },
 }
 
+-- body mode: camera at the eyes, following the game camera
+local BODY_ROWS = {
+    { "CALIB_EYE",      "headEye",   0.005, 0.50, 1.10, "%.3f" },
+    { "CALIB_FWD",      "headFwd",   0.005, -0.10, 0.30, "%.3f" },
+    { "CALIB_FOVMATCH", "fovMatch",  0.02,  0.50, 2.00, "%.2f" },
+    { "CALIB_TRIM",     "pitchTrim", 1,     -30, 30,    "%+d°" },
+    { "CALIB_CLIP",     "headClip",  0.005, 0.00, 0.25, "%.3f" },
+}
+local BODY_MOUNT_ROWS = {
+    { "CALIB_EYE",      "mountEye",  0.02,  0.10, 1.00, "%.2f" },
+    { "CALIB_FWD",      "mountFwd",  0.02,  -0.40, 0.40, "%.2f" },
+    { "OPT_mountSeat",  "mountSeat", 0.02,  0.30, 1.30, "%.2f" },
+    { "CALIB_TRIM",     "pitchTrim", 1,     -30, 30,    "%+d°" },
+    { "CALIB_FOVMATCH", "fovMatch",  0.02,  0.50, 2.00, "%.2f" },
+}
+
 local function rows()
-    return (ns.VM and ns.VM.mounted and ns.VM.mountOK) and MOUNT_ROWS or RACE_ROWS
+    local riding = ns.VM and ns.VM.mounted and ns.VM.mountOK
+    if FPF.db.viewMode ~= "hands" then return riding and BODY_MOUNT_ROWS or BODY_ROWS end
+    return riding and MOUNT_ROWS or RACE_ROWS
 end
 
 local function round(v, step)
@@ -47,7 +65,7 @@ end
 function Calib:Build()
     if self.frame then return end
     local f = CreateFrame("Frame", "FirstPersonForeverCalibFrame", UIParent, "BackdropTemplate")
-    f:SetSize(310, 300)
+    f:SetSize(310, 362)
     f:SetPoint("RIGHT", UIParent, "RIGHT", -60, 40)
     f:SetFrameStrata("DIALOG")
     f:SetMovable(true)
@@ -122,9 +140,34 @@ function Calib:Build()
     self.flip:ClearAllPoints()
     self.flip:SetPoint("TOPLEFT", 176, -192)
 
+    self.invert = toggle(L.CALIB_INVERT, -218,
+        function() return FPF.db.lookInvert end,
+        function(on) FPF.db.lookInvert = on end)
+    local level = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    level:SetSize(120, 22)
+    level:SetPoint("TOPLEFT", 176, -218)
+    level:SetText(L.CALIB_LEVEL)
+    level:SetScript("OnClick", function()
+        if ns.VM then ns.VM:SyncLookLevel() end
+        Calib:Update()
+    end)
+
     local status = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    status:SetPoint("BOTTOMLEFT", 14, 72)
+    status:SetPoint("BOTTOMLEFT", 14, 104)
+    status:SetWidth(282)
+    status:SetJustifyH("LEFT")
     self.status = status
+
+    local mode = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    mode:SetSize(282, 24)
+    mode:SetPoint("BOTTOMLEFT", 14, 72)
+    mode:SetScript("OnClick", function()
+        FPF.db.viewMode = (FPF.db.viewMode == "hands") and "body" or "hands"
+        FPF:OnSettingChanged("viewMode")
+        FPF:Print(L["MODE_" .. FPF.db.viewMode])
+        Calib:Update()
+    end)
+    self.modeButton = mode
 
     local backend = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     backend:SetSize(282, 24)
@@ -164,7 +207,7 @@ function Calib:Build()
     local acc = 0
     f:SetScript("OnUpdate", function(_, elapsed)
         acc = acc + elapsed
-        if acc > 0.5 then acc = 0; Calib:Update() end
+        if acc > 0.2 then acc = 0; Calib:Update() end
     end)
     f:Hide()
     self.frame = f
@@ -183,8 +226,10 @@ function Calib:Update()
     end
     self.outside:Refresh()
     self.flip:Refresh()
-    local loaded, shown, backend, geometry, height = false, false, "?", false, 0
-    if ns.VM and ns.VM.Status then loaded, shown, backend, geometry, height = ns.VM:Status() end
+    self.invert:Refresh()
+    self.modeButton:SetText(FPF.db.viewMode == "hands" and L.CALIB_MODE_HANDS or L.CALIB_MODE_BODY)
+    local loaded, shown, backend, geometry, height, look = false, false, "?", false, 0, 0
+    if ns.VM and ns.VM.Status then loaded, shown, backend, geometry, height, look = ns.VM:Status() end
     local model
     if backend == "model" then
         model = loaded and L.YES or L.NO
@@ -193,7 +238,9 @@ function Calib:Update()
     else
         model = loaded and L.GEOM_NONE or L.NO
     end
-    self.status:SetText(L.CALIB_STATUS2:format(tostring(backend), model, shown and L.YES or L.NO))
+    local text = L.CALIB_STATUS2:format(tostring(backend), model, shown and L.YES or L.NO)
+    if FPF.db.viewMode ~= "hands" then text = text .. L.CALIB_PITCHNOW:format(math.floor((look or 0) + 0.5)) end
+    self.status:SetText(text)
 end
 
 function Calib:Toggle()

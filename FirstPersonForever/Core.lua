@@ -50,6 +50,7 @@ ns.call = call
 ----------------------------------------------------------------------
 ns.defaults = {
     enabled       = true,
+    viewMode      = "body",  -- "body": true first person, whole body from the eyes | "hands": shooter viewmodel
     lockCamera    = true,
     gameFov       = 85,     -- game camera FOV (CVar cameraFov), degrees
     fovRun        = 5,      -- extra game FOV while running/sprinting, degrees
@@ -71,6 +72,15 @@ ns.defaults = {
     alpha         = 1.0,
     -- mounts (per mount display ID, see Profiles.lua)
     backend       = "auto",  -- "auto" | "scene" | "model"
+    -- body mode
+    headEye       = 0.93,   -- eye height, fraction of model height (per race)
+    headFwd       = 0.06,   -- camera in front of the face, fraction of model height (per race)
+    headClip      = 0.05,   -- near clip, fraction of model height: cuts the head away
+    fovMatch      = 1.0,    -- multiplier on the FOV matched to the game camera
+    pitchTrim     = 0,      -- degrees added to the tracked camera pitch
+    pitchLimit    = 88,     -- the game camera's up/down limit, degrees
+    lookInvert    = false,
+    lookRatio     = 0,      -- learned radians per mouse unit (0 = not learned yet)
     mountView     = true,
     mountSeat     = 0.68,   -- saddle height, fraction of mount height
     mountEye      = 0.34,   -- rider camera above saddle, fraction of rider height (shoulders)
@@ -81,7 +91,7 @@ ns.defaults = {
 
 -- saved state that is not a user setting
 local INTERNAL = { savedFov = true, prevZoom = true, savedHead = true, calibHintShown = true }
-local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true, schema = true }
+local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true, schema = true, lookRatio = true }
 local SCHEMA = 3
 -- settings whose meaning changed in schema 2 (new camera framing): reset them once
 local SCHEMA2_RESET = { "eye", "fwd", "up", "side", "pitch", "vmFov", "alwaysReady",
@@ -329,6 +339,15 @@ SlashCmdList.FIRSTPERSONFOREVER = function(msg)
         ns.Profiles:ResetMount()
         if ns.VM then ns.VM:OnSettingChanged("mountFov") end
         FPF:Print(L.MOUNT_PRESET_DONE:format(ns.Profiles.mountKey or "?"))
+    elseif cmd == "mode" then
+        local m = (rest or ""):lower()
+        if m ~= "body" and m ~= "hands" then m = (db.viewMode == "hands") and "body" or "hands" end
+        db.viewMode = m
+        FPF:OnSettingChanged("viewMode")
+        FPF:Print(L["MODE_" .. m])
+    elseif cmd == "level" then
+        if ns.VM then ns.VM:SyncLookLevel() end
+        FPF:Print(L.LEVEL_DONE)
     elseif cmd == "backend" then
         local kind = (rest or ""):lower()
         if kind ~= "scene" and kind ~= "model" then

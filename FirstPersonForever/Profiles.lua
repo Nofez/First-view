@@ -9,7 +9,7 @@ local FPF = ns.FPF
 local Profiles = {}
 ns.Profiles = Profiles
 
-Profiles.RACE_KEYS  = { "eye", "fwd", "up", "side", "pitch", "vmFov" }
+Profiles.RACE_KEYS  = { "eye", "fwd", "up", "side", "pitch", "vmFov", "headEye", "headFwd" }
 Profiles.MOUNT_KEYS = { "mountSeat", "mountEye", "mountFwd", "mountPitch", "mountFov" }
 
 local RACE_SET, MOUNT_SET = {}, {}
@@ -20,28 +20,29 @@ for _, k in ipairs(Profiles.MOUNT_KEYS) do MOUNT_SET[k] = true end
 -- The camera sits at shoulder level inside the body and looks down at the hands, the way a
 -- shooter viewmodel is framed: the inside of the torso is not drawn (back faces), so you see
 -- your arms coming forward from the screen edges and the weapon in front of you.
--- eye / fwd / up / side are fractions of the model height, pitch and vmFov are degrees.
+-- eye / fwd / up / side are fractions of the model height, pitch and vmFov are degrees (hands mode).
+-- headEye / headFwd place the camera at the eyes, just in front of the face (body mode).
 -- Big heads lower the shoulders (gnome, dwarf); hunched races carry them forward (orc, troll, tauren).
 local MALE, FEMALE = 2, 3
 Profiles.RACE_PRESETS = {
-    Human    = { [MALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 },
-                 [FEMALE] = { eye = 0.810, fwd = 0.000, pitch = 30, vmFov = 75 } },
-    Dwarf    = { [MALE] = { eye = 0.720, fwd = 0.020, pitch = 28, vmFov = 78 },
-                 [FEMALE] = { eye = 0.740, fwd = 0.020, pitch = 28, vmFov = 78 } },
-    NightElf = { [MALE] = { eye = 0.810, fwd = 0.000, pitch = 32, vmFov = 72 },
-                 [FEMALE] = { eye = 0.820, fwd = 0.000, pitch = 32, vmFov = 72 } },
-    Gnome    = { [MALE] = { eye = 0.620, fwd = 0.020, pitch = 26, vmFov = 80 },
-                 [FEMALE] = { eye = 0.630, fwd = 0.020, pitch = 26, vmFov = 80 } },
-    Orc      = { [MALE] = { eye = 0.740, fwd = 0.040, pitch = 30, vmFov = 76 },
-                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 } },
-    Scourge  = { [MALE] = { eye = 0.760, fwd = 0.030, pitch = 30, vmFov = 75 },
-                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 } },
-    Tauren   = { [MALE] = { eye = 0.740, fwd = 0.060, pitch = 30, vmFov = 76 },
-                 [FEMALE] = { eye = 0.770, fwd = 0.040, pitch = 30, vmFov = 76 } },
-    Troll    = { [MALE] = { eye = 0.700, fwd = 0.060, pitch = 32, vmFov = 76 },
-                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 } },
-    Skyborne = { [MALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75 },
-                 [FEMALE] = { eye = 0.810, fwd = 0.000, pitch = 30, vmFov = 75 } },
+    Human    = { [MALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75, headEye = 0.930, headFwd = 0.060 },
+                 [FEMALE] = { eye = 0.810, fwd = 0.000, pitch = 30, vmFov = 75, headEye = 0.935, headFwd = 0.055 } },
+    Dwarf    = { [MALE] = { eye = 0.720, fwd = 0.020, pitch = 28, vmFov = 78, headEye = 0.880, headFwd = 0.090 },
+                 [FEMALE] = { eye = 0.740, fwd = 0.020, pitch = 28, vmFov = 78, headEye = 0.890, headFwd = 0.070 } },
+    NightElf = { [MALE] = { eye = 0.810, fwd = 0.000, pitch = 32, vmFov = 72, headEye = 0.935, headFwd = 0.050 },
+                 [FEMALE] = { eye = 0.820, fwd = 0.000, pitch = 32, vmFov = 72, headEye = 0.940, headFwd = 0.050 } },
+    Gnome    = { [MALE] = { eye = 0.620, fwd = 0.020, pitch = 26, vmFov = 80, headEye = 0.840, headFwd = 0.100 },
+                 [FEMALE] = { eye = 0.630, fwd = 0.020, pitch = 26, vmFov = 80, headEye = 0.845, headFwd = 0.095 } },
+    Orc      = { [MALE] = { eye = 0.740, fwd = 0.040, pitch = 30, vmFov = 76, headEye = 0.860, headFwd = 0.080 },
+                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75, headEye = 0.925, headFwd = 0.060 } },
+    Scourge  = { [MALE] = { eye = 0.760, fwd = 0.030, pitch = 30, vmFov = 75, headEye = 0.880, headFwd = 0.070 },
+                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75, headEye = 0.925, headFwd = 0.055 } },
+    Tauren   = { [MALE] = { eye = 0.740, fwd = 0.060, pitch = 30, vmFov = 76, headEye = 0.860, headFwd = 0.140 },
+                 [FEMALE] = { eye = 0.770, fwd = 0.040, pitch = 30, vmFov = 76, headEye = 0.885, headFwd = 0.110 } },
+    Troll    = { [MALE] = { eye = 0.700, fwd = 0.060, pitch = 32, vmFov = 76, headEye = 0.840, headFwd = 0.100 },
+                 [FEMALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75, headEye = 0.925, headFwd = 0.065 } },
+    Skyborne = { [MALE] = { eye = 0.800, fwd = 0.000, pitch = 30, vmFov = 75, headEye = 0.930, headFwd = 0.060 },
+                 [FEMALE] = { eye = 0.810, fwd = 0.000, pitch = 30, vmFov = 75, headEye = 0.935, headFwd = 0.055 } },
 }
 
 Profiles.MOUNT_DEFAULT = { mountSeat = 0.68, mountEye = 0.34, mountFwd = 0.00, mountPitch = 26, mountFov = 78 }

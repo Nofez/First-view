@@ -1,5 +1,5 @@
 -- settings saved by v1.1 (old eye-level framing) are migrated once to the new framing
-FirstPersonForeverDB = { enabled = true, eye = 0.9, fwd = 0.075, pitch = 14, alwaysReady = false,
+FirstPersonForeverDB = { viewMode = "hands", enabled = true, eye = 0.9, fwd = 0.075, pitch = 14, alwaysReady = false,
     raceProfiles = { ["Human:2"] = { eye = 0.95 } }, gameFov = 88 }
 CONFIG = { class = "PRIEST", race = "Human", sex = 2, mhSub = 10, mhLoc = "INVTYPE_2HWEAPON" }
 dofile("wowmock.lua")

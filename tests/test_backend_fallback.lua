@@ -1,3 +1,4 @@
+FirstPersonForeverDB = { schema = 3, viewMode = "hands" }   -- shooter-style hands mode
 -- the ModelScene renderer produces no character geometry -> automatic switch to DressUpModel
 CONFIG = { class = "DRUID", race = "NightElf", sex = 3, mhSub = 10, mhLoc = "INVTYPE_2HWEAPON", noGeometry = true }
 dofile("wowmock.lua")

@@ -14,7 +14,7 @@ unpack = unpack or table.unpack
 T = 100
 LOG, CHAT, FRAMES = {}, {}, {}
 STATE = { speed = 0, falling = false, sheath = 1, target = true, mounted = false, zoom = 0 }
-local CVARS = { cameraFov = "90" }
+local CVARS = { cameraFov = "90", cameraPitchMoveSpeed = "90", cameraYawMoveSpeed = "180", mouseInvertPitch = "0" }
 
 function GetTime() return T end
 function GetLocale() return cfg.locale end
@@ -113,7 +113,12 @@ C_MountJournal = {
     GetMountInfoExtraByID = function(id) return 5555, "", "", false, 230, 0, 0, nil end,
 }
 function GetPlayerFacing() return STATE.facing end
-function IsMouselooking() return false end
+function IsMouselooking() return STATE.mouselook == true end
+function GetCursorDelta() return STATE.dx or 0, STATE.dy or 0 end
+function IsMouseButtonDown(b) return b == "LeftButton" and STATE.leftDown == true end
+function GetMouseFoci() return { WorldFrame } end
+function GetScreenWidth() return 1920 end
+function GetScreenHeight() return 1080 end
 function GetGameTime() return 22, 30 end
 function JumpOrAscendStart() end
 function MoveBackwardStart() end

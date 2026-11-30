@@ -565,7 +565,7 @@ end
 
 -- what the viewmodel shows: with "always ready" the weapon stays in hand even when sheathed in game
 function VM:ShowSheathed()
-    if FPF.db.alwaysReady then return false end
+    if FPF.db.alwaysReady and FPF.db.viewMode == "hands" then return false end
     return self:IsSheathed()
 end
 
@@ -576,7 +576,8 @@ function VM:InRangedStance()
 end
 
 function VM:IsReady()
-    if FPF.db.alwaysReady or self.inCombat then return true end
+    if self.inCombat then return true end
+    if FPF.db.alwaysReady and FPF.db.viewMode == "hands" then return true end
     return not self:IsSheathed()
 end
 
@@ -890,10 +891,128 @@ function VM:OnUpdate(elapsed)
     FPF:UpdateDynamicFov(self.speed, self.mounted, elapsed)
 end
 
+----------------------------------------------------------------------
+-- Following the game camera (body mode)
+-- WoW gives addons no camera pitch, so it is integrated from mouse movement. The mouse-to-angle
+-- ratio is learned live by comparing mouse X movement with the real change in player facing,
+-- and the pitch re-synchronises by itself whenever the game camera hits its up/down limit.
+----------------------------------------------------------------------
+local function cvarNumber(name, default)
+    local v = (C_CVar and C_CVar.GetCVar) and call(C_CVar.GetCVar, name) or call(GetCVar, name)
+    return tonumber(v) or default
+end
+
+local function wrapAngle(a)
+    if a > math_pi then return a - 2 * math_pi elseif a < -math_pi then return a + 2 * math_pi end
+    return a
+end
+
+function VM:IsLeftDragging()
+    if not (IsMouseButtonDown and flag(call(IsMouseButtonDown, "LeftButton"))) then return false end
+    if GetMouseFoci then
+        local foci = call(GetMouseFoci)
+        return type(foci) == "table" and foci[1] == WorldFrame
+    end
+    return true
+end
+
+function VM:UpdateLook(dt)
+    local db = FPF.db
+    self.camPitch = self.camPitch or 0
+    self.camYaw = self.camYaw or 0
+    local right = flag(IsMouselooking and IsMouselooking())
+    local left = not right and self:IsLeftDragging()
+    local dx, dy = 0, 0
+    if (right or left) and GetCursorDelta then
+        local a, b = call(GetCursorDelta)
+        dx, dy = safe(a, 0), safe(b, 0)
+    end
+
+    -- learn radians per mouse unit from turning with the right button held
+    local facing = call(GetPlayerFacing)
+    if issecret(facing) then facing = nil end
+    if facing and self.lookFacing and right and math_abs(dx) >= 3 then
+        local dFace = math_abs(wrapAngle(facing - self.lookFacing))
+        local sample = dFace / math_abs(dx)
+        if dFace > 0.0005 and sample > 0.0002 and sample < 0.05 then
+            local r = db.lookRatio or 0
+            db.lookRatio = (r > 0) and (r * 0.95 + sample * 0.05) or sample
+        end
+    end
+    self.lookFacing = facing
+
+    local ratio = (db.lookRatio and db.lookRatio > 0) and db.lookRatio or 0.0045
+    local pitchScale = cvarNumber("cameraPitchMoveSpeed", 90) / cvarNumber("cameraYawMoveSpeed", 180)
+    local invert = (cvarNumber("mouseInvertPitch", 0) == 1) ~= (db.lookInvert == true)
+    local lim = math_rad(db.pitchLimit or 88)
+    if right or left then
+        -- mouse up (dy > 0) looks up; our pitch is positive downwards
+        local d = dy * ratio * pitchScale
+        if invert then d = -d end
+        self.camPitch = clamp(self.camPitch - d, -lim, lim)
+    end
+    if left then
+        self.camYaw = wrapAngle(self.camYaw - dx * ratio)         -- free look: camera turns, body does not
+    elseif right or self.speed > 0.1 then
+        self.camYaw = approach(self.camYaw, 0, 8, dt)              -- the game swings the camera back behind you
+    end
+end
+
+function VM:SyncLookLevel()
+    self.camPitch, self.camYaw = 0, 0
+end
+
+-- vertical FOV for the model layer that matches the game camera
+function VM:MatchedFov()
+    local db = FPF.db
+    local h = math_rad(FPF.fovCurrent or db.gameFov or 90)
+    local w, hgt = call(GetScreenWidth), call(GetScreenHeight)
+    local aspect = (type(w) == "number" and type(hgt) == "number" and hgt > 0) and (w / hgt) or (16 / 9)
+    -- WoW's cameraFov is horizontal; the model layer takes a vertical angle
+    local v = 2 * math.atan(math.tan(h / 2) / aspect)
+    return clamp(v * (db.fovMatch or 1), math_rad(20), math_rad(150))
+end
+
+function VM:BodyCamera(fx, fy, baseYaw)
+    local db, scene = FPF.db, self.scene
+    local fwd, cz
+    if self.mounted then
+        fwd = self.mountCenterX + self.mountLen * db.mountFwd
+        cz  = self.mountBase + self.mountHeight * db.mountSeat + self.riderHeight * (db.mountEye + 0.14)
+    else
+        local h = self.height
+        fwd = h * db.headFwd
+        cz  = self.base + h * db.headEye
+    end
+    -- the head stays where it is on the model; only the look direction turns
+    scene:SetCameraPosition(fx * fwd, fy * fwd, cz)
+    scene:SetCameraOrientationByYawPitchRoll(baseYaw + (self.camYaw or 0),
+        (self.camPitch or 0) + math_rad(db.pitchTrim or 0), 0)
+    -- set every frame: other code paths (refresh, mounting) may have changed them
+    call(scene.SetCameraFieldOfView, scene, self:MatchedFov())
+    call(scene.SetCameraNearClip, scene, (self.mounted and self.riderHeight or self.height) * (db.headClip or 0.05))
+    self.bodyCamActive = true
+end
+
+function VM:IsBodyMode()
+    return FPF.db.viewMode ~= "hands"
+end
+
 function VM:UpdateCamera(dt, now)
     local db = FPF.db
     local scene = self.scene
     dt = math_max(dt, 0.001)
+    self:UpdateLook(dt)
+    if self:IsBodyMode() and not self.outsideView then
+        local yaw = db.flip and math_pi or 0
+        self:BodyCamera(math_cos(yaw), math_sin(yaw), yaw)
+        return
+    end
+    if self.bodyCamActive then
+        self.bodyCamActive = false
+        call(scene.SetCameraNearClip, scene, 0.03)
+        call(scene.SetCameraFieldOfView, scene, math_rad(self.mounted and db.mountFov or db.vmFov))
+    end
 
     -- turn input: facing delta when available, mouse delta otherwise
     local yawRate, pitchRate = 0, 0
@@ -988,6 +1107,9 @@ function VM:OnSettingChanged(key)
         self.scene:SetAlpha(FPF.db.alpha)
     elseif key == "hideHelm" or key == "hideShoulders" then
         self:LoadModel()
+    elseif key == "viewMode" then
+        self.lastSheathed = nil
+        self:Refresh()
     elseif key == "backend" then
         self.geomChecked = true
         self:SetBackend(FPF.db.backend == "model" and "model" or "scene", true)
@@ -1023,7 +1145,7 @@ end
 
 function VM:Status()
     return self.loaded and true or false, self.scene and self.scene:IsShown() or false,
-        self.backend, self.hasGeometry, self.height
+        self.backend, self.hasGeometry, self.height, math.deg(self.camPitch or 0)
 end
 
 function VM:Debug()
@@ -1049,6 +1171,9 @@ function VM:Debug()
         ns.Profiles.raceKey or "?", ns.Profiles.mountKey or "?", tostring(self.mounted), tostring(self.mountOK),
         tostring(self.mountDisplay), self.mountHeight or -1, self.mountLen or -1, self.riderHeight or -1,
         tostring(FPF.fovCap))
+    p("mode=%s camPitch=%.1f camYaw=%.1f lookRatio=%s fov=%.1f",
+        tostring(FPF.db.viewMode), math.deg(self.camPitch or 0), math.deg(self.camYaw or 0),
+        tostring(FPF.db.lookRatio), math.deg(self:MatchedFov()))
     p("anim=%s oneShot=%s casting=%s channel=%s speed=%.1f",
         tostring(self.curAnim), tostring(self.oneShot), tostring(self.casting), tostring(self.channeling), self.speed or 0)
 end

@@ -1,3 +1,4 @@
+FirstPersonForeverDB = { schema = 3, viewMode = "hands" }   -- shooter-style hands mode
 CONFIG = { class = "PALADIN", race = "Human", sex = 2, mhSub = 7 }
 dofile("wowmock.lua")
 local A = loadAddon()
