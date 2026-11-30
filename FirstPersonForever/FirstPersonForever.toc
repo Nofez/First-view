@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: First Person |cff4fc3f7Forever|r
+## Notes: Full first-person mode: your real 3D character with your real weapons, animated in sync with movement, attacks and casts.
+## Notes-ruRU: Полноценный вид от первого лица: настоящая 3D-модель персонажа и его оружие, анимированные синхронно с движением, атаками и кастами.
+## Author: Ernest Trusevych
+## Version: 1.1.0
+## SavedVariables: FirstPersonForeverDB
+## IconTexture: Interface\Icons\Ability_EyeOfTheOwl
+## AddonCompartmentFunc: FirstPersonForever_OnCompartmentClick
+## X-Game: Forever
+
+Locale.lua
+Core.lua
+Profiles.lua
+Actor.xml
+Viewmodel.lua
+Options.lua

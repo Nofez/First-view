@@ -1,0 +1,353 @@
+-- First Person Forever — core: settings, game camera, events, slash commands
+local ADDON, ns = ...
+local L = ns.L
+
+local FPF = {}
+ns.FPF = FPF
+_G.FirstPersonForever = FPF
+
+----------------------------------------------------------------------
+-- Secret-value-safe helpers (WoW Forever runs the Midnight-style API)
+----------------------------------------------------------------------
+local issecret = issecretvalue or function() return false end
+ns.issecret = issecret
+
+-- returns v, or default when v is nil or a secret value
+function ns.safe(v, default)
+    if v == nil or issecret(v) then return default end
+    return v
+end
+
+-- booleans: secret / nil => false
+function ns.flag(v)
+    if v == nil or issecret(v) then return false end
+    return v and true or false
+end
+
+local function passOk(ok, ...)
+    if ok then return ... end
+end
+
+-- pcall wrapper that returns all results of fn (or nothing on error)
+local function call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    return passOk(pcall(fn, ...))
+end
+ns.call = call
+
+----------------------------------------------------------------------
+-- Settings
+----------------------------------------------------------------------
+ns.defaults = {
+    enabled       = true,
+    lockCamera    = true,
+    gameFov       = 85,     -- game camera FOV (CVar cameraFov), degrees
+    fovRun        = 5,      -- extra game FOV while running/sprinting, degrees
+    fovMount      = 6,      -- extra game FOV at full mount speed, degrees
+    vmFov         = 68,     -- viewmodel camera FOV, degrees (per race)
+    eye           = 0.90,   -- eye height, fraction of model height
+    fwd           = 0.075,  -- camera forward offset, fraction of model height
+    up            = 0.00,   -- extra vertical camera offset, fraction of height
+    side          = 0.00,   -- lateral camera offset, fraction of height
+    pitch         = 14,     -- look-down angle, degrees
+    sway          = 1.0,
+    bob           = 1.0,
+    alwaysReady   = false,
+    hideHelm      = true,
+    hideShoulders = false,
+    headMove      = false,
+    dynamicLight  = true,
+    flip          = false,
+    alpha         = 1.0,
+    -- mounts (per mount display ID, see Profiles.lua)
+    mountView     = true,
+    mountSeat     = 0.80,   -- saddle height, fraction of mount height
+    mountEye      = 0.52,   -- rider eye above saddle, fraction of rider height
+    mountFwd      = 0.02,   -- camera forward offset, fraction of mount length
+    mountPitch    = 20,
+    mountFov      = 74,
+}
+
+-- saved state that is not a user setting
+local INTERNAL = { savedFov = true, prevZoom = true, savedHead = true }
+local NOT_SETTINGS = { raceProfiles = true, mountProfiles = true }
+
+function FPF:InitDB()
+    FirstPersonForeverDB = FirstPersonForeverDB or {}
+    local db = FirstPersonForeverDB
+    for k, v in pairs(ns.defaults) do
+        if db[k] == nil or type(db[k]) ~= type(v) then db[k] = v end
+    end
+    self.db = db
+end
+
+function FPF:Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage(L.PREFIX .. tostring(msg))
+end
+
+----------------------------------------------------------------------
+-- Game camera: first person zoom, FOV, optional head-follow
+----------------------------------------------------------------------
+local HEAD_CVARS = {
+    test_cameraHeadMovementStrength = "1",
+    test_cameraHeadMovementStandingStrength = "0.4",
+    test_cameraHeadMovementMovingStrength = "0.8",
+}
+
+local function getCVar(name)
+    if C_CVar and C_CVar.GetCVar then return call(C_CVar.GetCVar, name) end
+    return call(GetCVar, name)
+end
+
+local function setCVar(name, value)
+    if C_CVar and C_CVar.SetCVar then return call(C_CVar.SetCVar, name, tostring(value)) end
+    return call(SetCVar, name, tostring(value))
+end
+
+function FPF:ZoomToFirstPerson()
+    self.zoomingIn = true
+    call(CameraZoomIn, 50)
+    self.zoomingIn = false
+end
+
+-- Sets the game FOV. Detects the client's upper limit (Blizzard caps cameraFov, 90 on
+-- current clients) by reading the value back, and warns once if the request was clamped.
+function FPF:SetGameFov(v)
+    v = math.floor(v * 2 + 0.5) / 2
+    if self.fovCap and v > self.fovCap then v = self.fovCap end
+    if self.fovCurrent and math.abs(self.fovCurrent - v) < 0.25 then return end
+    setCVar("cameraFov", v)
+    self.fovCurrent = v
+    local back = tonumber(getCVar("cameraFov") or "")
+    if back and back < v - 0.5 then
+        self.fovCap, self.fovCurrent = back, back
+        if not self.fovCapWarned then
+            self.fovCapWarned = true
+            self:Print(L.FOV_CAPPED:format(back))
+        end
+    end
+end
+
+function FPF:ApplyFov()
+    local db = self.db
+    if db.enabled then
+        if not db.savedFov then db.savedFov = getCVar("cameraFov") end
+        self.fovSmooth = db.gameFov
+        self:SetGameFov(db.gameFov)
+    elseif db.savedFov then
+        setCVar("cameraFov", db.savedFov)
+        db.savedFov = nil
+        self.fovCurrent = nil
+    end
+end
+
+-- Dynamic FOV: widens while running and on a galloping mount, smoothly, throttled to 20 Hz
+function FPF:UpdateDynamicFov(speed, mounted, dt)
+    local db = self.db
+    if not db.enabled then return end
+    local target = db.gameFov
+    if mounted then
+        target = target + db.fovMount * math.min(math.max(speed / 14, 0), 1)
+    else
+        target = target + db.fovRun * math.min(math.max((speed - 2.5) / 4.5, 0), 1)
+    end
+    local cur = self.fovSmooth or target
+    self.fovSmooth = cur + (target - cur) * math.min(1, dt * 4)
+    self.fovAcc = (self.fovAcc or 0) + dt
+    if self.fovAcc >= 0.05 then
+        self.fovAcc = 0
+        self:SetGameFov(self.fovSmooth)
+    end
+end
+
+function FPF:ApplyHeadMove()
+    local db = self.db
+    if db.enabled and db.headMove then
+        -- suppress the "experimental features" popup the client shows for Action Cam CVars
+        if UIParent and UIParent.UnregisterEvent then
+            call(UIParent.UnregisterEvent, UIParent, "EXPERIMENTAL_CVAR_CONFIRMATION_NEEDED")
+        end
+        if not db.savedHead then
+            db.savedHead = {}
+            for k in pairs(HEAD_CVARS) do db.savedHead[k] = getCVar(k) or "0" end
+        end
+        for k, v in pairs(HEAD_CVARS) do setCVar(k, v) end
+    elseif db.savedHead then
+        for k, v in pairs(db.savedHead) do setCVar(k, v) end
+        db.savedHead = nil
+    end
+end
+
+function FPF:SetEnabled(on)
+    local db = self.db
+    db.enabled = on and true or false
+    if db.enabled then
+        local z = ns.safe(call(GetCameraZoom), nil)
+        if z and z > 1 then db.prevZoom = z end
+        self:ZoomToFirstPerson()
+    else
+        if db.lockCamera then
+            call(CameraZoomOut, db.prevZoom or 12)
+        end
+    end
+    self:ApplyFov()
+    self:ApplyHeadMove()
+    if ns.VM then ns.VM:Refresh() end
+    self:Print(db.enabled and L.ENABLED or L.DISABLED)
+end
+
+function FPF:Toggle()
+    self:SetEnabled(not self.db.enabled)
+end
+
+-- called when any setting changes (from the options panel or /fpf set)
+function FPF:OnSettingChanged(key)
+    local db = self.db
+    if key == "enabled" then
+        -- the panel already wrote the value; run the side effects
+        db.enabled = not db.enabled
+        self:SetEnabled(not db.enabled)
+        return
+    end
+    if ns.Profiles then ns.Profiles:OnChanged(key) end
+    if key == "gameFov" then self.fovCap = nil; self:ApplyFov() end
+    if key == "headMove" then self:ApplyHeadMove() end
+    if key == "lockCamera" and db.enabled and db.lockCamera then self:ZoomToFirstPerson() end
+    if ns.VM then ns.VM:OnSettingChanged(key) end
+end
+
+-- keep the camera in first person while locked
+local function hookZoom()
+    if type(CameraZoomOut) ~= "function" then return end
+    hooksecurefunc("CameraZoomOut", function()
+        local db = FPF.db
+        if db and db.enabled and db.lockCamera and not FPF.zoomingIn then
+            C_Timer.After(0, function() FPF:ZoomToFirstPerson() end)
+        end
+    end)
+end
+
+----------------------------------------------------------------------
+-- Globals used by XML, bindings and the addon compartment
+----------------------------------------------------------------------
+BINDING_HEADER_FIRSTPERSONFOREVER = "First Person Forever"
+BINDING_NAME_FIRSTPERSONFOREVER_TOGGLE = L.TOGGLE_BINDING
+
+function FirstPersonForever_Toggle()
+    if FPF.db then FPF:Toggle() end
+end
+
+function FirstPersonForever_OnCompartmentClick()
+    if ns.OpenOptions then ns.OpenOptions() end
+end
+
+function FirstPersonForever_OnAnimFinished(actor)
+    if ns.VM then ns.VM:OnAnimFinished(actor) end
+end
+
+function FirstPersonForever_OnModelLoaded(actor)
+    if ns.VM then ns.VM:OnModelLoaded(actor) end
+end
+
+----------------------------------------------------------------------
+-- Slash commands
+----------------------------------------------------------------------
+local function parseValue(old, s)
+    if type(old) == "boolean" then
+        s = (s or ""):lower()
+        return s == "1" or s == "on" or s == "true" or s == "да" or s == "вкл"
+    elseif type(old) == "number" then
+        return tonumber(s and s:gsub(",", ".") or nil)
+    end
+    return s
+end
+
+SLASH_FIRSTPERSONFOREVER1 = "/fpf"
+SLASH_FIRSTPERSONFOREVER2 = "/firstperson"
+SlashCmdList.FIRSTPERSONFOREVER = function(msg)
+    msg = strtrim(msg or "")
+    local cmd, rest = msg:match("^(%S*)%s*(.-)$")
+    cmd = (cmd or ""):lower()
+    local db = FPF.db
+
+    if cmd == "" or cmd == "toggle" then
+        FPF:Toggle()
+    elseif cmd == "on" then
+        FPF:SetEnabled(true)
+    elseif cmd == "off" then
+        FPF:SetEnabled(false)
+    elseif cmd == "options" or cmd == "opt" or cmd == "config" then
+        if ns.OpenOptions then ns.OpenOptions() else FPF:Print(L.SETTINGS_FAIL) end
+    elseif cmd == "set" then
+        local key, val = rest:match("^(%S+)%s*(.-)$")
+        if not key or ns.defaults[key] == nil or NOT_SETTINGS[key] then
+            FPF:Print(L.UNKNOWN_KEY .. tostring(key))
+            return
+        end
+        local v = parseValue(ns.defaults[key], val)
+        if v == nil then FPF:Print(L.UNKNOWN_KEY .. tostring(val)) return end
+        if key == "enabled" then
+            FPF:SetEnabled(v)
+        else
+            db[key] = v
+            FPF:OnSettingChanged(key)
+        end
+        FPF:Print(L.SET_DONE:format(key, tostring(v)))
+    elseif cmd == "anim" then
+        local id = tonumber(rest)
+        if ns.VM then ns.VM:SetTestAnim(id) end
+        if id then FPF:Print(L.ANIM_TEST:format(id)) else FPF:Print(L.ANIM_TEST_OFF) end
+    elseif cmd == "preset" then
+        ns.Profiles:ResetRace()
+        if ns.VM then ns.VM:Refresh() end
+        FPF:Print(L.PRESET_DONE:format(ns.Profiles.raceKey or "?"))
+    elseif cmd == "mountpreset" then
+        ns.Profiles:ResetMount()
+        if ns.VM then ns.VM:OnSettingChanged("mountFov") end
+        FPF:Print(L.MOUNT_PRESET_DONE:format(ns.Profiles.mountKey or "?"))
+    elseif cmd == "debug" then
+        if ns.VM then ns.VM:Debug() end
+    elseif cmd == "reset" then
+        local keep = {}
+        for k in pairs(INTERNAL) do keep[k] = db[k] end
+        wipe(db)
+        for k, v in pairs(keep) do db[k] = v end
+        FPF:InitDB()
+        ns.Profiles:LoadRace()
+        ns.Profiles:LoadMount(ns.VM and ns.VM.mountDisplay)
+        FPF:ApplyFov()
+        FPF:ApplyHeadMove()
+        if ns.VM then ns.VM:Refresh() end
+        FPF:Print(L.RESET_DONE)
+    else
+        FPF:Print(L.HELP)
+    end
+end
+
+----------------------------------------------------------------------
+-- Bootstrapping
+----------------------------------------------------------------------
+local boot = CreateFrame("Frame")
+boot:RegisterEvent("ADDON_LOADED")
+boot:RegisterEvent("PLAYER_LOGIN")
+boot:RegisterEvent("PLAYER_ENTERING_WORLD")
+boot:SetScript("OnEvent", function(self, event, arg1)
+    if event == "ADDON_LOADED" and arg1 == ADDON then
+        FPF:InitDB()
+        if ns.BuildOptions then call(ns.BuildOptions) end
+    elseif event == "PLAYER_LOGIN" then
+        hookZoom()
+        ns.Profiles:LoadRace()
+        ns.Profiles:LoadMount(nil)
+        if ns.VM then ns.VM:Init() end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        if FPF.db.enabled then
+            FPF:ApplyFov()
+            FPF:ApplyHeadMove()
+            if FPF.db.lockCamera then
+                C_Timer.After(0.2, function() FPF:ZoomToFirstPerson() end)
+            end
+        end
+        if ns.VM then ns.VM:Refresh() end
+    end
+end)

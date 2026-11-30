@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="FIRSTPERSONFOREVER_TOGGLE" header="FIRSTPERSONFOREVER" category="ADDONS">
+        FirstPersonForever_Toggle()
+    </Binding>
+</Bindings>
