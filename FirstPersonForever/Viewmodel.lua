@@ -102,8 +102,12 @@ end
 
 -- bounding box of an actor as minX, minY, minZ, maxX, maxY, maxZ.
 -- The API docs say two vectors, Blizzard's own code reads six numbers: accept both.
-local function bbox(actor)
-    for _, name in ipairs({ "GetMaxBoundingBox", "GetActiveBoundingBox" }) do
+-- The ACTIVE box (current pose) comes first: in Forever the MAX box of a player model spans
+-- every animation and effect, about 19 x 19 x 10 yards, which is useless for camera placement.
+local function bbox(actor, maxFirst)
+    local order = maxFirst and { "GetMaxBoundingBox", "GetActiveBoundingBox" }
+        or { "GetActiveBoundingBox", "GetMaxBoundingBox" }
+    for _, name in ipairs(order) do
         local a, b, c, d, e, f = call(actor[name], actor)
         if type(a) == "number" and type(f) == "number" then return a, b, c, d, e, f end
         local x0, y0, z0 = xyz(a)
@@ -460,20 +464,25 @@ function VM:OnModelLoaded(actor)
     self:TryFinishLoad()
 end
 
+-- Height used to place the camera. A box only counts if it is within reason for the race:
+-- otherwise the known race height is used, standing on the model origin.
 function VM:ComputeHeight()
     local _, _, bottom, _, _, top = bbox(self.actor)
-    if bottom and top and (top - bottom) > 0.3 and (top - bottom) < 30 then
-        self.base, self.height = bottom, top - bottom
-        self.hasGeometry = true
+    local expected = raceHeight()
+    self.hasGeometry = (bottom ~= nil and top ~= nil)
+    local h = self.hasGeometry and (top - bottom) or 0
+    if h >= expected * 0.6 and h <= expected * 1.5 then
+        self.base, self.height = bottom, h
+        self.heightSource = "box"
     else
-        self.base, self.height = 0, raceHeight()
-        self.hasGeometry = false
+        self.base, self.height = 0, expected
+        self.heightSource = "race"
     end
 end
 
 function VM:ComputeMountBox()
     local x0, _, z0, x1, _, z1 = bbox(self.mountActor)
-    if x0 and z1 and (z1 - z0) > 0.3 and (z1 - z0) < 40 then
+    if x0 and z1 and (z1 - z0) > 0.5 and (z1 - z0) < 8 and (x1 - x0) < 12 then
         self.mountBase, self.mountHeight = z0, z1 - z0
         self.mountLen, self.mountCenterX = math_max(x1 - x0, 0.5), (x0 + x1) / 2
     else
@@ -1224,10 +1233,14 @@ function VM:Debug()
         tostring(self.backend), tostring(self.loaded), tostring(self.hasGeometry), self.height or -1,
         self.base or -1, safe(call(GetCameraZoom), -1), tostring(self.scene and self.scene:IsShown()))
     local a = self.actor
-    local x0, y0, z0, x1, y1, z1 = bbox(a)
-    p("isLoaded=%s modelFile=%s bbox=%s,%s,%s .. %s,%s,%s",
+    local function box(maxFirst)
+        local x0, _, z0, x1, _, z1 = bbox(a, maxFirst)
+        if not x0 then return "nil" end
+        return ("x %.2f..%.2f z %.2f..%.2f"):format(x0, x1, z0, z1)
+    end
+    p("isLoaded=%s modelFile=%s heightFrom=%s active=[%s] max=[%s]",
         tostring((call(a.IsLoaded, a))), tostring(call(a.GetModelFileID, a) or call(a.GetModelPath, a)),
-        tostring(x0), tostring(y0), tostring(z0), tostring(x1), tostring(y1), tostring(z1))
+        tostring(self.heightSource), box(false), box(true))
     p("loader=%s tries=%s displayID=%s",
         tostring(self.loaderIndex and LOADERS[self.loaderIndex] and LOADERS[self.loaderIndex].name),
         table.concat(self.loadLog or {}, " "), tostring((C_PlayerInfo and call(C_PlayerInfo.GetDisplayID))))

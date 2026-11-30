@@ -39,6 +39,11 @@ local function newObj(kind)
             elseif k == "SetModelByCreatureDisplayID" then self.displayID = a1; return true
             elseif k == "ClearModel" then self.displayID = nil
             elseif k == "SetModelByUnit" then self.unit = a1; return true
+            elseif k == "GetMaxBoundingBox" and cfg.hugeMaxBox and not rawget(self, "displayID") then
+                -- what Forever really returns for a player model: every animation, ~19 x 19 x 10 yards
+                return { x = -9.34, y = -9.83, z = -1.10 }, { x = 9.15, y = 9.73, z = 8.93 }
+            elseif k == "GetActiveBoundingBox" and cfg.badActiveBox and not rawget(self, "displayID") then
+                return { x = -9.34, y = -9.83, z = -1.10 }, { x = 9.15, y = 9.73, z = 8.93 }
             elseif k == "GetMaxBoundingBox" or k == "GetActiveBoundingBox" then
                 if cfg.noGeometry and not rawget(self, "displayID") then return nil end
                 if rawget(self, "displayID") then return { x = -1.6, y = -0.5, z = 0 }, { x = 1.4, y = 0.5, z = 2.4 } end
